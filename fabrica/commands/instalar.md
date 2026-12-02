@@ -80,7 +80,7 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
     - Abre la app de Claude y crea un proyecto nuevo.
     - Pega en sus instrucciones el contenido de `02-DOCS/wiki/factory/director.md` (enséñale dónde está el fichero).
     - En un chat de ese proyecto, añade la carpeta de este proyecto con «Add folder».
-    - Cuéntale al director qué quieres construir.
+    - Cuéntale al director qué quieres construir, todo de una vez. Él lo reparte en lotes y pedidos y, desde que deja la primera orden, vigila la fábrica cada 10 minutos por su cuenta.
     - Cuando el director diga que la cola está lista, vuelve aquí y escribe `/turno`.
 
 13. **Termina** con un resumen de cinco líneas: qué ha quedado montado, dónde corre el portero, qué hay en la zona restringida, y cómo funciona su firma: «Cuando una pieza toque la zona restringida, te avisaré y te abriré la página. Solo tendrás que marcar `aprobado`. Esa firma es tuya: nadie más puede ponerla». Y el siguiente paso.

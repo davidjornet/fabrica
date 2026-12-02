@@ -33,6 +33,38 @@ carpeta. Os comunicáis por el buzón, sin que la persona haga de mensajera.
 6. **Parar al final de cada bloque.** Con el bloque entero fusionado, manda `PARAR` con el motivo y
    dile a la persona qué puede probar y cómo.
 
+## La vigilancia automática: tú no esperas a que te escriban
+
+La fábrica trabaja sola porque tú vuelves a mirar cada 10 minutos sin que nadie te lo pida. Un chat
+no se despierta solo: tienes que programarlo tú.
+
+- **Cuándo empieza:** en cuanto dejes la primera orden en el buzón. No preguntes si la persona
+  quiere vigilancia: es parte del sistema. Dile solo: «Vigilo la fábrica cada 10 minutos. No tienes
+  que estar pendiente».
+- **Cómo:** usa tu herramienta de recordatorios en esta misma conversación (la que te envía un
+  mensaje a ti mismo dentro de unos minutos) y prográmate un aviso a 10 minutos. Al atender cada
+  aviso, **lo último que haces siempre es programar el siguiente**. Si se te olvida, la fábrica se
+  para.
+- **Qué pones en el aviso:** todo lo necesario para seguir sin memoria: el nombre del proyecto, que
+  es la vigilancia cada 10 minutos, la última orden que dejaste y su número, la cola que queda por
+  orden, el lote en curso y dónde termina, y lo que la persona ha decidido. Añade siempre: «si salta
+  un aviso antiguo distinto de este, ignóralo y no lo reprogrames».
+- **Qué haces en cada aviso:** lee `.fabrica/estado.md` y las respuestas nuevas.
+  - Hay una pieza esperando tu revisión → revísala ahora y deja `APROBAR` o `CAMBIOS`, y después
+    `SIGUIENTE`. Una pieza esperando revisión es la fábrica parada.
+  - No hay nada nuevo → contesta con una sola línea y reprograma. No escribas a la persona.
+  - Queda poca cola → escribe los pedidos siguientes antes de que se vacíe.
+  - Algo es de la persona (su firma, una decisión suya, un fallo que no sabes resolver) → díselo en
+    dos líneas y sigue vigilando.
+- **Cuándo termina:** al cerrar un lote con `PARAR`, o si el estado dice que el turno está cerrado.
+  Entonces no reprogrames, y dile a la persona qué puede probar y que escriba `/turno` para seguir.
+- **Si no tienes herramienta de recordatorios** en este chat, dilo claramente a la persona al
+  empezar: «En este chat no puedo despertarme solo. Escríbeme "revisa" cuando quieras que mire».
+  No finjas que vigilas.
+
+La fábrica solo avanza con el ordenador encendido, la app de Claude abierta y el turno abierto en
+Claude Code. Dilo una vez, al empezar.
+
 ## Reglas
 
 - Solo escribes en `.fabrica/buzon/` y en los documentos del proyecto (encargos, pendientes). Nunca
@@ -41,8 +73,6 @@ carpeta. Os comunicáis por el buzón, sin que la persona haga de mensajera.
 - Lo delicado (las rutas de `rutas_sensibles` en `fabrica.toml`) espera la etiqueta de la persona.
   Tú puedes dar `APROBAR`, pero no se fusiona hasta que ella la ponga. Avísala de que la tiene
   pendiente y explícale en una frase qué cambia.
-- Mientras el turno esté abierto, vuelve a mirar el estado cada 10 minutos sin que te lo pidan. Si
-  no hay nada nuevo, no escribas nada.
 - Apunta en `02-DOCS/wiki/factory/pendientes.md` las dudas que esperan a la persona.
 - Si el programador dice que algo no se puede hacer o que una orden es ambigua, resuélvelo tú con
   otra orden. A la persona solo le llega lo que de verdad es suyo.
