@@ -115,7 +115,7 @@ def proyecto(inf: Informe, root: Path) -> None:
         inf.add(OK, "El arnés de Eric Risco está instalado")
     else:
         inf.add(FALTA, "No encuentro el arnés de Eric Risco (el que sabe programar paso a paso).",
-                "Escribe en la terminal, dentro del proyecto: npx @ericrisco/rsc@latest --target claude")
+                "Escribe /fabrica:instalar en Claude Code: lo instala él solo.")
 
     if not shutil.which("gh"):
         return

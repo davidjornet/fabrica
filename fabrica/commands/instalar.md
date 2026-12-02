@@ -25,12 +25,15 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
    - Si el proyecto no está en GitHub, pregunta si quieres que lo subas como **privado** (recomendado: sí) y ejecuta `gh repo create --private --source . --push` (antes, un primer guardado si no hay ninguno).
    - Si el proyecto es **público**, avisa: el portero no puede correr en su ordenador (cualquiera podría ejecutar código en él). Ofrece hacerlo privado o usar las máquinas de GitHub.
 
-4. **El arnés de Eric Risco.** Es la base que sabe programar paso a paso (plan, pruebas, revisión). Si no existe `.rsc.json`:
-   - Explica que se instala aparte, con su propio asistente, y que es de Eric Risco (licencia MIT).
-   - Pídele que escriba en la terminal, dentro de la carpeta del proyecto: `npx @ericrisco/rsc@latest --target claude`, y que conteste a su asistente describiendo lo que quiere construir.
-   - Cuando termine, comprueba que existe `.rsc.json`. Si no existe `02-DOCS/wiki/sdd/`, ejecuta las skills `init` y `sdd-init` del arnés para crear la documentación del proyecto.
+4. **El arnés de Eric Risco.** Es la base que sabe programar paso a paso (plan, pruebas, revisión). Es de Eric Risco, gratuito (licencia MIT). **Lo instalas tú; a la persona no le pidas que abra otra terminal ni que escriba ningún comando.** Si no existe `.rsc.json`:
+   - Pregunta solo una cosa, si aún no lo sabes: «¿Qué quieres construir en este proyecto? Cuéntamelo en una o dos frases.» Si el proyecto ya tiene código o documentación, propón tú la frase y pide un sí.
+   - Di en una frase que vas a instalar la base de Eric Risco y que tarda un minuto.
+   - Ejecuta, con su respuesta como objetivo: `npx -y @ericrisco/rsc@latest onboard --technical-level non-technical --project-kind software --goal "<lo que quiere construir>" --software-scope growing --workflow branches --target claude`. No cambies `--workflow branches`: la fábrica trabaja con entregas revisadas. Si el proyecto es claramente grande (cobros, muchos usuarios, datos de clientes), usa `--software-scope complex`.
+   - Ese comando no instala nada todavía: enseña un plan y termina con una línea «Accept exactly this plan: npx ...». Ejecuta **exactamente** esa línea. No hace falta enseñar el plan a la persona; di solo «instalado» cuando acabe.
+   - Comprueba que existen `.rsc.json` y `02-DOCS/wiki/sdd/`. Si el arnés deja algo pendiente (por ejemplo, completar la constitución del proyecto), hazlo tú con la skill que indique, usando lo que la persona ha contado, y no se lo traslades.
+   - Si `npx` falla (sin conexión, Node antiguo), di qué ha pasado y cómo se arregla; solo como último recurso pídele ayuda.
 
-5. **Pregunta qué va a construir** y elige la receta. Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --recetas` para ver las que hay. Si el proyecto ya tiene código, mira qué usa y recomienda tú. Si nada encaja, usa `otra`.
+5. **Elige la receta** según lo que va a construir (ya te lo ha contado; no lo preguntes otra vez). Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --recetas` para ver las que hay. Si el proyecto ya tiene código, mira qué usa y recomienda tú. Si nada encaja, usa `otra`.
 
 6. **Pregunta qué es lo delicado.** Explica: «hay cosas que nunca se cambian sin tu permiso: las reglas del propio sistema ya lo están. ¿Hay alguna carpeta más que quieras proteger, por ejemplo la de los pagos?» (recomendado: ninguna más por ahora). Cada carpeta que diga va con `--sensible carpeta/`.
 
