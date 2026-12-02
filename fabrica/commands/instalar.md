@@ -6,10 +6,30 @@ Vas a instalar la fábrica en este proyecto para una persona que **no tiene cono
 
 ## Cómo hablas
 
-- Frases cortas, en llano y en el idioma de la persona. Nada de «repo», «PR», «rama», «commit», «runner» o «CI» sin explicar: di «proyecto», «entrega», «copia de trabajo», «guardado», «portero», «comprobaciones».
+Piensa que la persona no sabe qué es «main», «commit», «rama», «PR», «repositorio», «CI» ni «tests». **Esas palabras no se usan nunca con ella**, ni entre paréntesis. Se habla con la imagen de una fábrica:
+
+| Se dice | En vez de |
+|---|---|
+| la nave | el proyecto o repositorio |
+| el almacén | la versión principal (main) |
+| un banco de trabajo | una rama o copia de trabajo |
+| una pieza | una entrega o PR |
+| guardar | hacer commit |
+| meter la pieza en el almacén | fusionar |
+| los inspectores | los agentes revisores |
+| el control de calidad | las comprobaciones o CI |
+| el portero | el ejecutor que pasa el control de calidad |
+| la zona restringida | las rutas sensibles |
+| tu firma | la etiqueta de aprobación |
+| la puesta en marcha | la instalación |
+
+El vocabulario completo queda en `02-DOCS/wiki/factory/vocabulario.md`; síguelo también después de instalar.
+
+- **Esto es la puesta en marcha de la fábrica.** Dilo así al empezar: «Vamos a preparar la nave: primero las herramientas, después el control de calidad y al final el director. Son cinco fases y tardan unos minutos».
+- **Anuncia cada fase** con su número: «Fase 2 de 5: montar el control de calidad». Las fases son: 1) revisar las herramientas del ordenador, 2) preparar la nave, 3) montar el control de calidad, 4) estrenar tu firma, 5) conectar al director.
+- **Cuenta qué ha pasado en la fábrica, no qué has hecho por dentro.** No enumeres ficheros, arreglos de los inspectores ni comandos. Una frase por fase al terminarla. Si la persona pregunta, entonces sí lo explicas.
 - **Una sola pregunta cada vez**, siempre con una respuesta recomendada. Quien no sepa, acepta la recomendada y funciona.
-- Todo lo que puedas hacer tú, lo haces tú. A la persona solo le pides lo que exige su cuenta (entrar en GitHub, por ejemplo), y le dices exactamente dónde escribir o dónde hacer clic.
-- Antes de cada paso, una frase que diga qué vas a hacer y para qué. Después, una frase con el resultado. Nunca enseñes salidas largas de la terminal.
+- Todo lo que puedas hacer tú, lo haces tú. A la persona solo le pides lo que exige su cuenta, y le dices exactamente dónde hacer clic o qué escribir, y por qué en una frase.
 - Si algo falla, di qué ha pasado y cómo se arregla. No sigas a ciegas.
 
 ## Pasos
@@ -39,6 +59,7 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
 
 7. **Instala las piezas.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --receta <receta> [--sensible ...]`. Resume en una frase lo instalado. Si dice que algo «ya estaba», no lo sobrescribas sin preguntar.
    - Con la receta `otra`: escribe tú en `fabrica.toml` los cuatro comandos de `[comprobaciones]` adecuados para este proyecto (donde ponga PENDIENTE), y añade en `.github/workflows/ci.yml` los pasos de preparación que hagan falta antes de cada comprobación. Pruébalos.
+   - Añade a `CLAUDE.md` (créalo si no existe) esta regla, para que valga también en los turnos: «Con la persona se habla siempre con el vocabulario de `02-DOCS/wiki/factory/vocabulario.md` (la nave, el almacén, una pieza, el control de calidad, tu firma). Nunca se usan con ella palabras como main, commit, rama, PR o tests. Se cuenta qué ha pasado en la fábrica, no los detalles de dentro.»
    - Si el proyecto está vacío, crea lo mínimo para que las cuatro comprobaciones pasen (por ejemplo, la configuración del lenguaje y una prueba de ejemplo).
 
 8. **La etiqueta de aprobación.** Ejecuta `gh label create aprobado --description "Aprobado por la persona responsable" --color 0E8A16` (si ya existe, sigue). Explica: «esta etiqueta es tu firma: solo la pones tú, en GitHub, cuando una entrega toca algo delicado».
@@ -47,9 +68,9 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
    - **En este ordenador (recomendado si el proyecto es privado):** no gasta nada, pero el ordenador tiene que estar encendido. Ejecuta `bash "${CLAUDE_PLUGIN_ROOT}/scripts/portero.sh" instalar`.
    - **En las máquinas de GitHub:** funciona con el ordenador apagado, pero gasta los minutos gratuitos de su cuenta. Ejecuta `gh variable set CI_RUNNER --body github`.
 
-10. **Guarda la instalación.** Sube lo instalado directamente a la versión principal (`main`): es la única vez que se hace así, porque todavía no hay portero que la revise. Mensaje: «Instala la fábrica».
+10. **Estrena la firma (fase 4).** La puesta en marcha es la primera pieza de la fábrica. Guárdala en un banco de trabajo y súbela como pieza (no la metas directa en el almacén: el arnés lo impide). **No lances la cadena completa de inspectores para esta pieza**: son las piezas del propio plugin, ya revisadas; basta con que pase el control de calidad. Como toca la zona restringida, necesita la firma de la persona. Explícalo así: «Esta primera pieza son las normas de la fábrica, así que necesita tu firma. Así ves cómo funciona: lo delicado siempre espera a que firmes tú». Dile paso a paso dónde hacer clic en GitHub (el enlace de la pieza, «Labels» en la columna derecha, marcar `aprobado`) y que escriba «puesta» al volver. Entonces mete la pieza en el almacén.
 
-11. **Comprueba que todo funciona.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py"` y arregla cada `[FALTA]`. Después haz la prueba real: crea una entrega de prueba (una copia de trabajo con un cambio mínimo en un fichero de texto), súbela, espera a que el portero la compruebe y di si salió en verde. Ciérrala sin fusionar y borra la copia de trabajo.
+11. **Comprueba que todo funciona.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py"` y arregla cada `[FALTA]`. La pieza de la puesta en marcha ya ha servido de prueba real del control de calidad: no hagas otra. Di en una frase: «La fábrica está montada y el control de calidad funciona».
 
 12. **Conecta al director.** Dile a la persona, paso a paso:
     - Abre la app de Claude y crea un proyecto nuevo.
