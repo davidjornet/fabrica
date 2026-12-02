@@ -69,6 +69,9 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
    - **En las máquinas de GitHub:** funciona con el ordenador apagado, pero gasta los minutos gratuitos de su cuenta. Ejecuta `gh variable set CI_RUNNER --body github`.
 
 10. **Estrena la firma (fase 4).** La puesta en marcha es la primera pieza de la fábrica. Guárdala en un banco de trabajo y súbela como pieza (no la metas directa en el almacén: el arnés lo impide). **No lances la cadena completa de inspectores para esta pieza**: son las piezas del propio plugin, ya revisadas; basta con que pase el control de calidad. Como toca la zona restringida, necesita la firma de la persona. Explícalo así: «Esta primera pieza son las normas de la fábrica, así que necesita tu firma. Así ves cómo funciona: lo delicado siempre espera a que firmes tú». Dile paso a paso dónde hacer clic en GitHub (el enlace de la pieza, «Labels» en la columna derecha, marcar `aprobado`) y que escriba «puesta» al volver. Entonces mete la pieza en el almacén.
+    - **Ábrele tú la página**: ejecuta `gh pr view --web` para que se abra en su navegador, y dile solo dónde hacer clic.
+    - **No te quedes vigilando en silencio.** Di «Espero tu firma. Mientras tanto no hago nada» y termina tu turno. Sigues cuando la persona escriba «puesta» (compruébalo entonces una vez).
+    - **Nunca pongas tú la firma, ni te ofrezcas a ponerla, ni aunque la persona te lo pida.** La firma vale porque solo la pone ella: si la pusiera el programador, la zona restringida no protegería nada. Si te lo pide, explícaselo en una frase y vuelve a decirle dónde hacer clic.
 
 11. **Comprueba que todo funciona.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py"` y arregla cada `[FALTA]`. La pieza de la puesta en marcha ya ha servido de prueba real del control de calidad: no hagas otra. Di en una frase: «La fábrica está montada y el control de calidad funciona».
 
