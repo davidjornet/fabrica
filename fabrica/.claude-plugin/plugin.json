@@ -1,0 +1,20 @@
+{
+  "name": "fabrica",
+  "version": "0.1.0",
+  "description": "Hands-off software building: a director (Claude app) and a programmer (Claude Code) that work on their own, with automatic checks and your permission for anything sensitive.",
+  "author": {
+    "name": "David Jornet",
+    "url": "https://davidjornet.com"
+  },
+  "homepage": "https://github.com/davidjornet/fabrica",
+  "repository": "https://github.com/davidjornet/fabrica",
+  "license": "MIT",
+  "keywords": [
+    "software-factory",
+    "automation",
+    "director",
+    "ci",
+    "self-hosted-runner",
+    "spanish"
+  ]
+}

@@ -1,0 +1,134 @@
+"""La puerta de rutas sensibles: una PR que toca una ruta sensible necesita la etiqueta de aprobación.
+
+Solo usa la biblioteca estándar (Python 3.11 o más): corre en GitHub sin instalar nada ni tocar el
+código de la PR. La lista de rutas y el nombre de la etiqueta salen de `fabrica.toml`, sección
+[aprobacion], leído de la rama principal: una PR no puede encoger la lista que se le aplica.
+"""
+
+import argparse
+import json
+import sys
+import tomllib
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+CONFIG_NAME = "fabrica.toml"
+
+
+@dataclass(frozen=True)
+class Result:
+    passed: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class Rules:
+    paths: tuple[str, ...]
+    label: str
+
+
+class RulesError(Exception):
+    """La configuración no se puede leer: la puerta se queda cerrada."""
+
+
+def load_rules(path: Path) -> Rules:
+    try:
+        data = tomllib.loads(path.read_text("utf-8"))
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise RulesError(f"No puedo leer {CONFIG_NAME}: {error}") from error
+    section = data.get("aprobacion")
+    if not isinstance(section, dict):
+        raise RulesError(f"En {CONFIG_NAME} falta la sección [aprobacion].")
+    paths = section.get("rutas_sensibles")
+    label = section.get("etiqueta")
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or not all(isinstance(item, str) and item.strip() for item in paths)
+    ):
+        raise RulesError(f"En {CONFIG_NAME}, `rutas_sensibles` debe ser una lista con rutas.")
+    if not isinstance(label, str) or not label.strip():
+        raise RulesError(f"En {CONFIG_NAME} falta `etiqueta` en [aprobacion].")
+    return Rules(tuple(paths), label)
+
+
+def touched_paths(files: Iterable[Mapping[str, str]]) -> set[str]:
+    """Un fichero movido toca su ruta de origen y la de destino."""
+    paths: set[str] = set()
+    for file in files:
+        paths.add(file["filename"])
+        if "previous_filename" in file:
+            paths.add(file["previous_filename"])
+    return paths
+
+
+def is_sensitive(path: str, entries: Sequence[str]) -> bool:
+    """Sin distinguir mayúsculas (macOS no las distingue). `fabrica.toml.bak` no cuenta.
+
+    Con `/` al final es una carpeta; sin ella, un fichero exacto (o una carpeta con ese nombre).
+    """
+    text = path.lower()
+    while text.startswith(("./", "/")):
+        text = text[2:] if text.startswith("./") else text[1:]
+    for entry in entries:
+        entry = entry.lower()
+        if entry.endswith("/"):
+            if text.startswith(entry):
+                return True
+        elif text == entry or text.startswith(entry + "/"):
+            return True
+    return False
+
+
+def evaluate(
+    files: Sequence[Mapping[str, str]],
+    labels: Collection[str],
+    *,
+    expected: int,
+    rules: Rules,
+) -> Result:
+    if len(files) != expected:
+        return Result(
+            False,
+            f"La lista de ficheros está incompleta: {len(files)} de {expected}. "
+            "No se puede comprobar esta PR; hay que revisarla a mano.",
+        )
+    sensitive = sorted(p for p in touched_paths(files) if is_sensitive(p, rules.paths))
+    if not sensitive:
+        return Result(True, "La PR no toca rutas sensibles.")
+    if rules.label in labels:
+        return Result(True, f"Toca rutas sensibles y lleva la etiqueta {rules.label}.")
+    listed = "\n".join(f"  - {path!r}" for path in sensitive)
+    return Result(
+        False,
+        f"La PR toca rutas sensibles sin la etiqueta {rules.label}:\n{listed}\n"
+        f"Si la persona responsable la aprueba, debe poner la etiqueta {rules.label}.",
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pr", type=Path, help="JSON de la API: la PR")
+    parser.add_argument("files", type=Path, help="JSON de la API: ficheros, por páginas")
+    parser.add_argument("--config", type=Path, default=Path(CONFIG_NAME))
+    args = parser.parse_args(argv)
+
+    try:
+        rules = load_rules(args.config)
+    except RulesError as error:
+        print(f"{error}\nSin configuración legible, la puerta se queda cerrada.")
+        return 1
+
+    pr = json.loads(args.pr.read_text("utf-8"))
+    pages = json.loads(args.files.read_text("utf-8"))
+    files = [file for page in pages for file in page]
+    labels = {label["name"] for label in pr["labels"]}
+
+    result = evaluate(files, labels, expected=pr["changed_files"], rules=rules)
+    print(result.message)
+    return 0 if result.passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

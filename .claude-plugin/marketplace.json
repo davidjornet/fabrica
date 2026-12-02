@@ -1,0 +1,15 @@
+{
+  "name": "davidjornet",
+  "description": "David Jornet's plugins for building software with Claude without technical knowledge.",
+  "owner": {
+    "name": "David Jornet",
+    "url": "https://davidjornet.com"
+  },
+  "plugins": [
+    {
+      "name": "fabrica",
+      "source": "./fabrica",
+      "description": "Hands-off software building: a director (Claude app) and a programmer (Claude Code) that work on their own, with automatic checks and your permission for anything sensitive."
+    }
+  ]
+}

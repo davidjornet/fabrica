@@ -1,0 +1,42 @@
+name: Rutas sensibles
+
+# pull_request_target ejecuta este fichero y el script tal como están en main: una PR no puede
+# desactivar su propio gate. Por eso aquí nunca se descarga ni se ejecuta código de la PR.
+# La lista de rutas y la etiqueta viven en fabrica.toml, sección [aprobacion]; el script
+# (01-TOOLS/ci/sensitive_paths.py) las lee de main. Cambiar el script, este fichero o la lista pide
+# la etiqueta (están en la lista): una PR no puede encoger la lista que se le aplica a ella misma.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Vale lo último que pasó en la PR: una lectura antigua de las etiquetas no puede dejar el check en verde.
+concurrency:
+  group: rutas-sensibles-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rutas-sensibles:
+    name: rutas-sensibles
+    # Siempre en una máquina limpia de GitHub, también con el portero en tu ordenador: tu
+    # ordenador es persistente y ejecuta el código de las PRs, que podría falsear esta puerta.
+    # Son segundos por PR.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comprobar la etiqueta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+            > "$RUNNER_TEMP/files.json"
+          python3 01-TOOLS/ci/sensitive_paths.py "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/files.json"

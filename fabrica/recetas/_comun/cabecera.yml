@@ -1,0 +1,21 @@
+name: CI
+
+# Las comprobaciones de cada entrega (el «portero»). Por defecto corren en tu ordenador, con un
+# ejecutor propio con la etiqueta `fabrica`, que GitHub no cobra. La variable de repositorio
+# CI_RUNNER=github las devuelve a las máquinas de GitHub sin tocar este fichero.
+# Los nombres de los trabajos (estilo, tipos, pruebas, secretos) deben coincidir con
+# `checks_obligatorios` de fabrica.toml.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:

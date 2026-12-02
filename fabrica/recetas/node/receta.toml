@@ -1,0 +1,11 @@
+nombre = "JavaScript o TypeScript con npm"
+para = "Aplicaciones web con Node, React, Next y similares."
+probada = false
+necesita = ["node", "npm"]
+pantallas = ["src/app/", "src/pages/", "src/components/"]
+
+[comprobaciones]
+estilo = "npm run lint"
+tipos = "npx tsc --noEmit"
+rapidos = "npm test"
+bateria = "npm test"

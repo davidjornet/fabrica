@@ -1,0 +1,11 @@
+nombre = "Otra cosa"
+para = "Cualquier otro tipo de proyecto (app de móvil, programa de escritorio...). El programador rellena las comprobaciones en fabrica.toml al instalar."
+probada = false
+necesita = []
+pantallas = []
+
+[comprobaciones]
+estilo = "echo 'PENDIENTE: escribe aqui el comando que revisa el estilo' && exit 1"
+tipos = "echo 'PENDIENTE: escribe aqui el comando que revisa los tipos' && exit 1"
+rapidos = "echo 'PENDIENTE: escribe aqui el comando de las pruebas rapidas' && exit 1"
+bateria = "echo 'PENDIENTE: escribe aqui el comando de todas las pruebas' && exit 1"
