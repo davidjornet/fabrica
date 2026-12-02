@@ -1,6 +1,6 @@
 {
   "name": "fabrica",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Hands-off software building: a director (Claude app) and a programmer (Claude Code) that work on their own, with automatic checks and your permission for anything sensitive.",
   "author": {
     "name": "David Jornet",

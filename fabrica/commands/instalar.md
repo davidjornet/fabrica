@@ -26,9 +26,9 @@ Piensa que la persona no sabe qué es «main», «commit», «rama», «PR», «
 El vocabulario completo queda en `02-DOCS/wiki/factory/vocabulario.md`; síguelo también después de instalar.
 
 - **Esto es la puesta en marcha de la fábrica.** Dilo así al empezar: «Vamos a preparar la nave: primero las herramientas, después el control de calidad y al final el director. Son cinco fases y tardan unos minutos».
-- **Anuncia cada fase** con su número: «Fase 2 de 5: montar el control de calidad». Las fases son: 1) revisar las herramientas del ordenador, 2) preparar la nave, 3) montar el control de calidad, 4) estrenar tu firma, 5) conectar al director.
+- **Anuncia cada fase** con su número: «Fase 2 de 5: montar el control de calidad». Las fases son: 1) revisar las herramientas del ordenador, 2) preparar la nave, 3) montar el control de calidad, 4) guardar las normas en el almacén, 5) conectar al director.
 - **Cuenta qué ha pasado en la fábrica, no qué has hecho por dentro.** No enumeres ficheros, arreglos de los inspectores ni comandos. Una frase por fase al terminarla. Si la persona pregunta, entonces sí lo explicas.
-- **Una sola pregunta cada vez**, siempre con una respuesta recomendada. Quien no sepa, acepta la recomendada y funciona.
+- **En toda la puesta en marcha solo hay una pregunta: qué quiere construir.** Todo lo demás lo decides tú con la opción recomendada y lo cuentas en una frase al final. Hasta la fase 5 no le pidas nada más: ni confirmaciones, ni elegir entre opciones, ni firmas, ni clics. La única excepción es lo que exige su cuenta y tú no puedes hacer (por ejemplo, entrar en GitHub la primera vez).
 - Todo lo que puedas hacer tú, lo haces tú. A la persona solo le pides lo que exige su cuenta, y le dices exactamente dónde hacer clic o qué escribir, y por qué en una frase.
 - Si algo falla, di qué ha pasado y cómo se arregla. No sigas a ciegas.
 
@@ -40,10 +40,10 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
 
 2. **Revisa el ordenador.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py" --antes`. Por cada línea `[FALTA]`, guía a la persona para arreglarlo, de una en una, y vuelve a comprobar. Si `python3` no arranca o es anterior a la versión 3.11, ese es el primer arreglo. No sigas hasta que no falte nada.
 
-3. **Revisa el proyecto.**
-   - Si la carpeta no es un proyecto con git, pregunta si quiere que lo crees aquí (recomendado: sí) y ejecuta `git init -b main`.
-   - Si el proyecto no está en GitHub, pregunta si quieres que lo subas como **privado** (recomendado: sí) y ejecuta `gh repo create --private --source . --push` (antes, un primer guardado si no hay ninguno).
-   - Si el proyecto es **público**, avisa: el portero no puede correr en su ordenador (cualquiera podría ejecutar código en él). Ofrece hacerlo privado o usar las máquinas de GitHub.
+3. **Prepara la nave.** Sin preguntar:
+   - Si la carpeta no es un proyecto con git, créalo: `git init -b main`.
+   - Si no está en GitHub, súbelo como **privado**: `gh repo create --private --source . --push` (antes, un primer guardado si no hay ninguno).
+   - Si ya estaba en GitHub y es **público**, no instales el portero en el ordenador: usa las máquinas de GitHub (paso 9) y dilo al final.
 
 4. **El arnés de Eric Risco.** Es la base que sabe programar paso a paso (plan, pruebas, revisión). Es de Eric Risco, gratuito (licencia MIT). **Lo instalas tú; a la persona no le pidas que abra otra terminal ni que escriba ningún comando.** Si no existe `.rsc.json`:
    - Pregunta solo una cosa, si aún no lo sabes: «¿Qué quieres construir en este proyecto? Cuéntamelo en una o dos frases.» Si el proyecto ya tiene código o documentación, propón tú la frase y pide un sí.
@@ -55,24 +55,24 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
 
 5. **Elige la receta** según lo que va a construir (ya te lo ha contado; no lo preguntes otra vez). Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --recetas` para ver las que hay. Si el proyecto ya tiene código, mira qué usa y recomienda tú. Si nada encaja, usa `otra`.
 
-6. **Pregunta qué es lo delicado.** Explica: «hay cosas que nunca se cambian sin tu permiso: las reglas del propio sistema ya lo están. ¿Hay alguna carpeta más que quieras proteger, por ejemplo la de los pagos?» (recomendado: ninguna más por ahora). Cada carpeta que diga va con `--sensible carpeta/`.
+6. **La zona restringida.** No preguntes: quedan protegidas las normas de la fábrica. Si por lo que ha contado el proyecto va a tener cobros o pagos, protege también esa carpeta con `--sensible carpeta/`. Al final dile que puede pedirle al director que proteja más cosas.
 
 7. **Instala las piezas.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --receta <receta> [--sensible ...]`. Resume en una frase lo instalado. Si dice que algo «ya estaba», no lo sobrescribas sin preguntar.
    - Con la receta `otra`: escribe tú en `fabrica.toml` los cuatro comandos de `[comprobaciones]` adecuados para este proyecto (donde ponga PENDIENTE), y añade en `.github/workflows/ci.yml` los pasos de preparación que hagan falta antes de cada comprobación. Pruébalos.
    - Añade a `CLAUDE.md` (créalo si no existe) esta regla, para que valga también en los turnos: «Con la persona se habla siempre con el vocabulario de `02-DOCS/wiki/factory/vocabulario.md` (la nave, el almacén, una pieza, el control de calidad, tu firma). Nunca se usan con ella palabras como main, commit, rama, PR o tests. Se cuenta qué ha pasado en la fábrica, no los detalles de dentro.»
    - Si el proyecto está vacío, crea lo mínimo para que las cuatro comprobaciones pasen (por ejemplo, la configuración del lenguaje y una prueba de ejemplo).
 
-8. **La etiqueta de aprobación.** Ejecuta `gh label create aprobado --description "Aprobado por la persona responsable" --color 0E8A16` (si ya existe, sigue). Explica: «esta etiqueta es tu firma: solo la pones tú, en GitHub, cuando una entrega toca algo delicado».
+8. **La etiqueta de aprobación.** Ejecuta `gh label create aprobado --description "Aprobado por la persona responsable" --color 0E8A16` (si ya existe, sigue). No expliques nada ahora; la firma se explica al final.
 
-9. **El portero.** Pregunta dónde quiere las comprobaciones:
-   - **En este ordenador (recomendado si el proyecto es privado):** no gasta nada, pero el ordenador tiene que estar encendido. Ejecuta `bash "${CLAUDE_PLUGIN_ROOT}/scripts/portero.sh" instalar`.
-   - **En las máquinas de GitHub:** funciona con el ordenador apagado, pero gasta los minutos gratuitos de su cuenta. Ejecuta `gh variable set CI_RUNNER --body github`.
+9. **El portero.** No preguntes:
+   - Si la nave es privada: instálalo en este ordenador con `bash "${CLAUDE_PLUGIN_ROOT}/scripts/portero.sh" instalar`. No gasta nada.
+   - Si es pública, o si la instalación del portero falla: usa las máquinas de GitHub con `gh variable set CI_RUNNER --body github`.
 
-10. **Estrena la firma (fase 4).** La puesta en marcha es la primera pieza de la fábrica. Guárdala en un banco de trabajo y súbela como pieza (no la metas directa en el almacén: el arnés lo impide). **No lances la cadena completa de inspectores para esta pieza**: son las piezas del propio plugin, ya revisadas; basta con que pase el control de calidad. Como toca la zona restringida, necesita la firma de la persona. Explícalo así: «Esta primera pieza son las normas de la fábrica, así que necesita tu firma. Así ves cómo funciona: lo delicado siempre espera a que firmes tú». Dile paso a paso dónde hacer clic en GitHub (el enlace de la pieza, «Labels» en la columna derecha, marcar `aprobado`) y que escriba «puesta» al volver. Entonces mete la pieza en el almacén.
-    - **Ábrele tú la página**: ejecuta `gh pr view --web` para que se abra en su navegador, y dile solo dónde hacer clic.
-    - **No te quedes vigilando en silencio.** Di «Espero tu firma. Mientras tanto no hago nada» y termina tu turno. Sigues cuando la persona escriba «puesta» (compruébalo entonces una vez).
-    - **A la persona solo se le pide la firma.** Meter la pieza en el almacén lo haces tú después, en un paso aparte (`gh pr merge --squash --delete-branch`), cuando la firma ya esté puesta. Nunca le pidas que pulse botones de «merge» en GitHub, y nunca juntes firma y almacén en un mismo comando.
-    - **Nunca pongas tú la firma, ni te ofrezcas a ponerla, ni aunque la persona te lo pida.** La firma vale porque solo la pone ella: si la pusiera el programador, la zona restringida no protegería nada. Si te lo pide, explícaselo en una frase y vuelve a decirle dónde hacer clic.
+10. **Guarda las normas en el almacén (fase 4).** La puesta en marcha es la primera pieza. Guárdala en un banco de trabajo, súbela como pieza y espera a que pase el control de calidad. **Esta pieza no necesita la firma de la persona y no se la pidas**: en el almacén todavía no hay normas ni zona restringida (las trae esta misma pieza), así que no hay nada que firmar. Cuando el control de calidad dé el visto bueno, métela tú en el almacén: `gh pr merge --squash --delete-branch`.
+    - No lances la cadena completa de inspectores para esta pieza si puedes evitarlo: son las piezas del propio plugin.
+    - No pongas la etiqueta `aprobado` tú: no hace falta, y la firma es solo de la persona.
+    - Si el control de calidad falla, arréglalo tú y vuelve a subirla. No se lo traslades a la persona.
+    - A partir de aquí la zona restringida ya está activa: cualquier cambio posterior en las normas sí esperará su firma.
 
 11. **Comprueba que todo funciona.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py"` y arregla cada `[FALTA]`. La pieza de la puesta en marcha ya ha servido de prueba real del control de calidad: no hagas otra. Di en una frase: «La fábrica está montada y el control de calidad funciona».
 
@@ -83,4 +83,4 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
     - Cuéntale al director qué quieres construir.
     - Cuando el director diga que la cola está lista, vuelve aquí y escribe `/turno`.
 
-13. **Termina** con un resumen de cinco líneas: qué ha quedado instalado, dónde corre el portero, qué es lo delicado, cuál es su etiqueta y cuál es el siguiente paso.
+13. **Termina** con un resumen de cinco líneas: qué ha quedado montado, dónde corre el portero, qué hay en la zona restringida, y cómo funciona su firma: «Cuando una pieza toque la zona restringida, te avisaré y te abriré la página. Solo tendrás que marcar `aprobado`. Esa firma es tuya: nadie más puede ponerla». Y el siguiente paso.
