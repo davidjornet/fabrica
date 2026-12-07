@@ -5,8 +5,8 @@
 Hands-off software building for anyone. You say what you want to build; two AIs write it, test it
 and review it on their own. You decide, and you try the result.
 
-Made by [David Jornet](https://davidjornet.com). Free and open source. Built on top of
-[Eric Risco's harness](https://github.com/ericrisco/rsc-harness) (see [CREDITS.md](CREDITS.md)).
+Made by [David Jornet](https://davidjornet.com). Free and open source. Built on top of Eric Risco's
+harness (see [CREDITS.md](CREDITS.md)).
 
 ## How it works
 

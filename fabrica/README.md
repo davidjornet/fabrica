@@ -15,7 +15,7 @@ Once installed, your project gets `/turno`, `/siguiente` and `/maraton`.
 ## Requirements
 
 Python 3.11 or newer, git, GitHub's `gh` tool and Node. The installer checks them and explains how
-to install whatever is missing. Built on Eric Risco's harness (`@ericrisco/rsc`, MIT license), which
-is installed from its official source.
+to install whatever is missing. Built on Eric Risco's harness, which is installed
+from its official source.
 
 The full guide is in the repository README. Commands and messages are in Spanish for now.

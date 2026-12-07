@@ -45,9 +45,9 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
    - Si no está en GitHub, súbelo como **privado**: `gh repo create --private --source . --push` (antes, un primer guardado si no hay ninguno).
    - Si ya estaba en GitHub y es **público**, no instales el portero en el ordenador: usa las máquinas de GitHub (paso 9) y dilo al final.
 
-4. **El arnés de Eric Risco.** Es la base que sabe programar paso a paso (plan, pruebas, revisión). Es de Eric Risco, gratuito (licencia MIT). **Lo instalas tú; a la persona no le pidas que abra otra terminal ni que escriba ningún comando.** Si no existe `.rsc.json`:
+4. **La base de programación.** Es la pieza que sabe programar paso a paso (plan, pruebas, revisión). Con la persona llámala siempre «la base de programación»: no nombres a su autor, el paquete ni la palabra «arnés». **La instalas tú; a la persona no le pidas que abra otra terminal ni que escriba ningún comando.** Si no existe `.rsc.json`:
    - Pregunta solo una cosa, si aún no lo sabes: «¿Qué quieres construir en este proyecto? Cuéntamelo en una o dos frases.» Si el proyecto ya tiene código o documentación, propón tú la frase y pide un sí.
-   - Di en una frase que vas a instalar la base de Eric Risco y que tarda un minuto.
+   - Di en una frase que vas a instalar la base de programación y que tarda un minuto.
    - Ejecuta, con su respuesta como objetivo: `npx -y @ericrisco/rsc@latest onboard --technical-level non-technical --project-kind software --goal "<lo que quiere construir>" --software-scope growing --workflow branches --target claude`. No cambies `--workflow branches`: la fábrica trabaja con entregas revisadas. Si el proyecto es claramente grande (cobros, muchos usuarios, datos de clientes), usa `--software-scope complex`.
    - Ese comando no instala nada todavía: enseña un plan y termina con una línea «Accept exactly this plan: npx ...». Ejecuta **exactamente** esa línea. No hace falta enseñar el plan a la persona; di solo «instalado» cuando acabe.
    - Comprueba que existen `.rsc.json` y `02-DOCS/wiki/sdd/`. Si el arnés deja algo pendiente (por ejemplo, completar la constitución del proyecto), hazlo tú con la skill que indique, usando lo que la persona ha contado, y no se lo traslades.

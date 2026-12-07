@@ -55,7 +55,7 @@ def ordenador(inf: Informe) -> None:
     for tool, why, fix in (
         ("git", "git (guarda las versiones del código)", "En Mac, escribe en la terminal: xcode-select --install"),
         ("gh", "gh (habla con GitHub por ti)", "En Mac: brew install gh. Después: gh auth login"),
-        ("node", "Node (lo necesita el arnés de Eric Risco)", "En Mac: brew install node"),
+        ("node", "Node (lo necesita la base de programación)", "En Mac: brew install node"),
     ):
         if shutil.which(tool):
             inf.add(OK, why)
@@ -112,9 +112,9 @@ def proyecto(inf: Informe, root: Path) -> None:
         inf.add(FALTA, "El buzón se subiría a GitHub.", "Añade una línea con .fabrica/ al fichero .gitignore.")
 
     if (root / ".rsc.json").is_file():
-        inf.add(OK, "El arnés de Eric Risco está instalado")
+        inf.add(OK, "La base de programación está instalada")
     else:
-        inf.add(FALTA, "No encuentro el arnés de Eric Risco (el que sabe programar paso a paso).",
+        inf.add(FALTA, "No encuentro la base de programación (la que sabe programar paso a paso).",
                 "Escribe /fabrica:instalar en Claude Code: lo instala él solo.")
 
     if not shutil.which("gh"):

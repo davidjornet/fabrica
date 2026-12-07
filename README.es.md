@@ -6,7 +6,7 @@ Programación automática para cualquier persona. Tú dices qué quieres constru
 artificiales lo programan, lo prueban y lo revisan solas. Tú decides y pruebas el resultado.
 
 Hecho por [David Jornet](https://davidjornet.com). Gratis y de código abierto. Se apoya en el
-arnés de [Eric Risco](https://github.com/ericrisco/rsc-harness) (ver [CREDITS.md](CREDITS.md)).
+arnés de Eric Risco (ver [CREDITS.md](CREDITS.md)).
 
 ## Cómo funciona
 
