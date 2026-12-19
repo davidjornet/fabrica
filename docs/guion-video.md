@@ -15,7 +15,7 @@
 ## Demostración sugerida
 
 1. Carpeta vacía → `/fabrica:instalar` (se ve que pregunta en llano).
-2. En la app de Claude, contarle al director qué app quieres.
+2. En la app de Claude, abrir el hilo «Director» y contarle qué app quieres.
 3. `/turno` en Claude Code.
 4. Enseñar `.fabrica/estado.md` cambiando solo.
 5. Enseñar una entrega delicada esperando la etiqueta, y ponerla.

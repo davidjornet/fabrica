@@ -62,7 +62,7 @@ comes with a recommended answer. At the end it runs a real test and tells you wh
 
 | What you want | What you type | Where |
 |---|---|---|
-| Ask for something new | What you want, in your own words | The director's chat (Claude app) |
+| Ask for something new | What you want, in your own words | The «Director» thread of your project (Claude app) |
 | Put the factory to work | `/turno` | Claude Code |
 | See what it is doing | Open `.fabrica/estado.md` | Your project folder |
 | Check everything is fine | `/fabrica:comprobar` | Claude Code |

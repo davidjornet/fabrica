@@ -61,7 +61,7 @@ respuesta recomendada. Al terminar hace una prueba real y te dice si funciona.
 
 | Qué quieres | Qué escribes | Dónde |
 |---|---|---|
-| Pedir algo nuevo | Lo que quieres, con tus palabras | En el chat del director (app de Claude) |
+| Pedir algo nuevo | Lo que quieres, con tus palabras | En el hilo «Director» de tu proyecto (app de Claude) |
 | Poner la fábrica a trabajar | `/turno` | En Claude Code |
 | Ver qué está haciendo | Abre `.fabrica/estado.md` | En la carpeta del proyecto |
 | Revisar que todo está bien | `/fabrica:comprobar` | En Claude Code |
