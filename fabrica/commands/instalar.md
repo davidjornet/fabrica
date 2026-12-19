@@ -77,9 +77,10 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
 11. **Comprueba que todo funciona.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/comprobar.py"` y arregla cada `[FALTA]`. La pieza de la puesta en marcha ya ha servido de prueba real del control de calidad: no hagas otra. Di en una frase: «La fábrica está montada y el control de calidad funciona».
 
 12. **Conecta al director.** Dile a la persona, paso a paso:
-    - Abre la app de Claude y crea un proyecto nuevo.
-    - Pega en sus instrucciones el contenido de `02-DOCS/wiki/factory/director.md` (enséñale dónde está el fichero).
-    - En un chat de ese proyecto, añade la carpeta de este proyecto con «Add folder».
+    - Abre la app de Claude y crea un proyecto nuevo (o usa uno que ya tengas).
+    - Dentro del proyecto, abre un hilo nuevo y llámalo «Director». Ese hilo, y solo ese, es el director.
+    - Pega como primer mensaje de ese hilo el contenido de `02-DOCS/wiki/factory/director.md` (enséñale dónde está el fichero). No lo pongas en las instrucciones del proyecto: las leen todos los hilos y todos se creerían el director.
+    - Conecta a ese hilo la carpeta de este proyecto en tu ordenador.
     - Cuéntale al director qué quieres construir, todo de una vez. Él lo reparte en lotes y pedidos y, desde que deja la primera orden, vigila la fábrica cada 10 minutos por su cuenta.
     - Cuando el director diga que la cola está lista, vuelve aquí y escribe `/turno`.
 
