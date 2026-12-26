@@ -85,6 +85,17 @@ def proyecto(inf: Informe, root: Path) -> None:
                 "Escribe /fabrica:instalar en Claude Code, dentro del proyecto.")
         return
     inf.add(OK, "Las piezas de la fábrica están instaladas")
+    try:
+        plugin = Path(__file__).resolve().parent.parent / ".claude-plugin/plugin.json"
+        nueva = json.loads(plugin.read_text("utf-8"))["version"]
+        manifiesto = root / "01-TOOLS/fabrica/piezas.json"
+        puesta = json.loads(manifiesto.read_text("utf-8"))["version"] if manifiesto.is_file() else "antigua"
+        if puesta != nueva:
+            inf.add(AVISO, f"Hay una versión distinta de la fábrica ({nueva}); la de este proyecto es {puesta}.",
+                    "Escribe /fabrica:actualizar en Claude Code, sin un turno abierto.")
+    except (OSError, ValueError, KeyError, TypeError):
+        inf.add(AVISO, "No sé qué versión de la fábrica tiene este proyecto.",
+                "Escribe /fabrica:actualizar en Claude Code, sin un turno abierto.")
 
     etiqueta = ""
     try:

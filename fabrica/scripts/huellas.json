@@ -1,0 +1,51 @@
+{
+ "piezas": {
+  ".claude/commands/maraton.md": [
+   "00ab66e7eff2c26f862c8c2f4b61f89a538c0852f14cf37e09aca8595bbb4e6c"
+  ],
+  ".claude/commands/siguiente.md": [
+   "70b147fb7ce02a3d8ef1569d9504d9bb2b974d3a943e82628a715d04930ba9eb"
+  ],
+  ".claude/commands/turno.md": [
+   "698ce2a4b7a40b6277fca8de929e8629d3950b4a374b7eac6705f5c0d4e643cd"
+  ],
+  ".github/workflows/rutas-sensibles.yml": [
+   "7bea6eb1d63feb487d98a73475b5835f0a1c3e118e612e481e55a99529540682"
+  ],
+  "01-TOOLS/ci/comprobacion.py": [
+   "361b49c3bbc4b923643066b480a30fe9489e6880621551e37d6c5bc7a68ec2f5"
+  ],
+  "01-TOOLS/ci/sensitive_paths.py": [
+   "b98dd5e9b004ef55df78fa8ee3a271ee76552d48a5b87981472646faccd29621"
+  ],
+  "01-TOOLS/fabrica/fabrica.py": [
+   "c78575053e4877b0c82f8959d2d3a5bc4beabfd1dd75b19272920333d965879f"
+  ],
+  "02-DOCS/wiki/factory/director.md": [
+   "49c9ddaf151962558bd478b55da19df7ad1f38a4f7f39a73cd9d184c314f16dd",
+   "8e69d623411bae56ab326ef9d6450cb52b55e7f67fd8fe7e5d5c4b7a38fa33a9",
+   "da0b1933867422ac5d614a5fbf94bdd537b14f470b54741f94d3edbbde6157e2",
+   "e2fa0f11c0743b1157abfecceaf6f26faa14d6159eea7fd7703d3f32158e2153"
+  ],
+  "02-DOCS/wiki/factory/turno.md": [
+   "166012173b80811095950576f91f53eca2b09d514568c7f58800dc124415ce96"
+  ],
+  "02-DOCS/wiki/factory/vocabulario.md": [
+   "b616d88a4306f3bc3cf0652b6c6c5beaec5358ce5d2ebc748bad2e71fdc5c20e"
+  ],
+  "02-DOCS/wiki/sdd/proposals/_plantilla.md": [
+   "2c9b2f5c624f8fef85877545183d62d82acf2ff45f9860b9b0b910bd1227d667"
+  ]
+ },
+ "ci": {
+  "node": [
+   "2c029f36c143424e81e8eb12038953119cb470cd03269b7e94b9680be1367dd9"
+  ],
+  "otra": [
+   "1349c3cadf60de28cb580f812deb1373a351ded4bd936555f291601892ab35ef"
+  ],
+  "python-uv": [
+   "574059ed1209da107054e6fb1ebbb783fb8f261da90ad772a2240aa003aba906"
+  ]
+ }
+}

@@ -369,7 +369,13 @@ def _check_status(item: Mapping[str, Any]) -> str:
     return "skipped" if conclusion in ("NEUTRAL", "SKIPPED") else "fail"
 
 
-def parse_pr(number: int, view_json: str, files_lines: str, events_lines: str = "") -> PrInfo:
+def parse_pr(
+    number: int,
+    view_json: str,
+    files_lines: str,
+    events_lines: str = "",
+    committed_at: str | None = None,
+) -> PrInfo:
     try:
         view = json.loads(view_json)
         files = tuple(
@@ -381,8 +387,6 @@ def parse_pr(number: int, view_json: str, files_lines: str, events_lines: str = 
             for item in (json.loads(line) for line in events_lines.splitlines() if line.strip())
             if item.get("label") and item.get("at")
         )
-        commits = view.get("commits") or []
-        committed = str(commits[-1]["committedDate"]) if commits else None
         return PrInfo(
             number=number,
             state=str(view["state"]).upper(),
@@ -401,7 +405,7 @@ def parse_pr(number: int, view_json: str, files_lines: str, events_lines: str = 
             head_sha=str(view["headRefOid"]),
             base=str(view["baseRefName"]),
             mergeable=str(view["mergeable"]).upper(),
-            committed_at=committed,
+            committed_at=committed_at,
             label_events=events,
         )
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
@@ -415,9 +419,20 @@ class GhCli:
     def view(self, number: int) -> PrInfo:
         fields = (
             "state,isDraft,headRefOid,changedFiles,labels,statusCheckRollup,"
-            "baseRefName,mergeable,commits"
+            "baseRefName,mergeable"
         )
         view = self._run(["pr", "view", str(number), "--json", fields])
+        # La fecha se pide para el último commit exacto: la lista de commits de una PR que da
+        # GitHub se corta en 100, y con más el «último» sería uno viejo.
+        try:
+            head = str(json.loads(view)["headRefOid"])
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            raise FabricaError(
+                f"GitHub devolvió algo que no entiendo para la PR #{number}."
+            ) from error
+        committed = self._run(
+            ["api", f"repos/{{owner}}/{{repo}}/commits/{head}", "--jq", ".commit.committer.date"]
+        ).strip()
         files = self._run(
             [
                 "api",
@@ -436,7 +451,7 @@ class GhCli:
                 '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}',
             ]
         )
-        return parse_pr(number, view, files, events)
+        return parse_pr(number, view, files, events, committed or None)
 
     def merge_squash(self, number: int, head_sha: str) -> None:
         self._run(["pr", "merge", str(number), "--squash", "--match-head-commit", head_sha])
@@ -1436,20 +1451,39 @@ def reconcile(env: Env, store: Store, infos: Mapping[int, PrInfo]) -> bool:
     return True
 
 
-def note_label_failures(
+def blocked_prs(
+    store: Store, config: Config, turno: dict[str, Any], infos: Mapping[int, PrInfo]
+) -> dict[int, str]:
+    """PRs aprobadas que ya no pueden entrar solas, con el motivo: alguien tiene que actuar.
+
+    Una comprobación en rojo, un conflicto, un borrador o un cambio posterior al APROBAR no se
+    arreglan esperando. Las que solo esperan la etiqueta o las comprobaciones no cuentan.
+    """
+    found: dict[int, str] = {}
+    for number in sorted({w["pr"] for w in turno["vigiladas"] if w["motivo"] in WAITING_REASONS}):
+        pr = infos.get(number)
+        if pr is None or pr.state != "OPEN":
+            continue  # lo que no se ve se reintenta; lo cerrado lo recoge `reconcile`
+        approval = current_approval(store, number)
+        record = turno["aprobaciones"].get(str(number))
+        if approval and record and record["orden"] == approval.id:
+            if record["head_sha"] != pr.head_sha:
+                found[number] = "la PR ha cambiado desde el APROBAR; pide otro."
+                continue
+        verdict = check_merge(config, pr)
+        if not verdict.ok and verdict.code not in WAITING_CODES:
+            found[number] = verdict.reason
+    return found
+
+
+def note_blocked(
     env: Env, store: Store, config: Config, turno: dict[str, Any], infos: Mapping[int, PrInfo]
 ) -> bool:
-    """Una PR aprobada con la etiqueta fresca cuyo check de etiqueta terminó en rojo es un fallo."""
-    failed = [
-        w["pr"]
-        for w in turno["vigiladas"]
-        if w["motivo"] in ("aprobada", "etiqueta")
-        and w["pr"] in infos
-        and check_merge(config, infos[w["pr"]]).code == "etiqueta-roja"
-    ]
-    for number in sorted(set(failed)):
-        drop_watch(env, store, number, check_merge(config, infos[number]).reason)
-    return bool(failed)
+    """Deja de vigilar cada PR bloqueada y lo apunta en los avisos, que es lo que lee el director."""
+    blocked = blocked_prs(store, config, turno, infos)
+    for number, why in blocked.items():
+        drop_watch(env, store, number, why)
+    return bool(blocked)
 
 
 def close_turno(env: Env, store: Store, reason: str) -> None:
@@ -1493,7 +1527,7 @@ def decide_next_step(env: Env, store: Store, config: Config) -> dict[str, Any]:
             "levanta_pausa": paused and order.valid and order.verb != "ESPERAR",
         }
     infos = watched_infos(env, turno)
-    if reconcile(env, store, infos) or note_label_failures(env, store, config, turno, infos):
+    if reconcile(env, store, infos) or note_blocked(env, store, config, turno, infos):
         turno = load_turno(store) or turno
     number = merge_candidate(store, config, turno, infos)
     if number is not None:
@@ -1619,6 +1653,10 @@ def cmd_esperar(env: Env, store: Store, args: argparse.Namespace) -> int:
         ready = merge_candidate(store, config, turno, infos)
         if ready is not None:
             env.out.write(f"La PR #{ready} está aprobada y lista para fusionar.\n")
+            return WAKE_PR
+        blocked = blocked_prs(store, config, turno, infos)
+        if blocked:
+            env.out.write(f"La PR #{min(blocked)} estaba aprobada y ya no puede entrar sola.\n")
             return WAKE_PR
         for number, pr in infos.items():
             signature = pr_signature(pr)

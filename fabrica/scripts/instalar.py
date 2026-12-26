@@ -2,10 +2,12 @@
 """Instala la fábrica en un proyecto: copia las piezas y escribe la configuración.
 
 Solo biblioteca estándar (Python 3.11 o más). No toca GitHub ni la red: eso lo hacen los pasos
-del comando /fabrica:instalar. No sobrescribe nada que ya exista salvo con --forzar.
+de los comandos /fabrica:instalar y /fabrica:actualizar. No sobrescribe nada que ya exista salvo
+con --forzar (nunca lo que es del proyecto) o con --actualizar (solo lo que nadie ha retocado).
 """
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -16,6 +18,13 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parent.parent
 PLANTILLA = PLUGIN / "plantilla"
 RECETAS = PLUGIN / "recetas"
+# Lo instalado y su huella: así una actualización sabe qué piezas ha retocado el proyecto.
+MANIFIESTO = "01-TOOLS/fabrica/piezas.json"
+# Huellas de las piezas de las versiones anteriores a que existiera el manifiesto.
+HUELLAS = PLUGIN / "scripts" / "huellas.json"
+CI = ".github/workflows/ci.yml"
+# Son del proyecto desde que se instalan: ni --forzar ni --actualizar las pisan.
+DEL_PROYECTO = ("fabrica.toml", ".gitleaks.toml", CI, "02-DOCS/wiki/factory/pendientes.md")
 
 # Las reglas del propio sistema: cambiarlas siempre pide la etiqueta de la persona.
 RUTAS_DEL_SISTEMA = [
@@ -145,6 +154,106 @@ def escribir(path: Path, text: str, forzar: bool, hechos: list[str], saltados: l
     hechos.append(rel)
 
 
+def huella(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def version() -> str:
+    data = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text("utf-8"))
+    return str(data["version"])
+
+
+def piezas(receta_name: str | None) -> dict[str, str]:
+    """Las piezas del plugin, por su ruta en el proyecto (sin la configuración)."""
+    found = {
+        source.relative_to(PLANTILLA).as_posix(): source.read_text("utf-8")
+        for source in sorted(PLANTILLA.rglob("*"))
+        if source.is_file() and "__pycache__" not in source.parts
+    }
+    if receta_name is not None:
+        found[CI] = ci_yml(receta_name)
+    return found
+
+
+def guardar_manifiesto(root: Path, receta_name: str | None, huellas: dict[str, str]) -> None:
+    path = root / MANIFIESTO
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"version": version(), "receta": receta_name, "piezas": dict(sorted(huellas.items()))}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", "utf-8")
+
+
+def leer_manifiesto(root: Path) -> dict:
+    path = root / MANIFIESTO
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        if not isinstance(data, dict) or not isinstance(data["piezas"], dict):
+            raise TypeError("no tiene el formato esperado")
+    except (json.JSONDecodeError, UnicodeDecodeError, KeyError, TypeError) as error:
+        raise Fallo(f"No puedo leer {MANIFIESTO}: {error}") from error
+    return data
+
+
+def actualizar(destino: Path) -> dict:
+    """Pone al día las piezas que nadie ha retocado; las retocadas las deja y las cuenta.
+
+    La versión nueva de cada pieza retocada queda en `.fabrica/actualizacion/` (que git ignora)
+    para poder juntar las dos a mano.
+    """
+    root = raiz_git(destino)
+    if not (root / "fabrica.toml").is_file():
+        raise Fallo("Aquí no hay una fábrica instalada. Usa /fabrica:instalar.")
+    manifiesto = leer_manifiesto(root)
+    antiguas = json.loads(HUELLAS.read_text("utf-8"))
+    receta_name = manifiesto.get("receta")
+    ci = root / CI
+    if receta_name is None and ci.is_file():
+        actual = huella(ci.read_text("utf-8"))
+        receta_name = next((r for r, h in antiguas["ci"].items() if actual in h), None)
+    if receta_name is not None and receta_name not in recetas():
+        raise Fallo(f"El proyecto usa la receta {receta_name!r}, que ya no existe.")
+
+    actualizadas: list[str] = []
+    nuevas: list[str] = []
+    retocadas: list[str] = []
+    al_dia = 0
+    pendiente = root / ".fabrica" / "actualizacion"
+    shutil.rmtree(pendiente, ignore_errors=True)
+    finales: dict[str, str] = {}
+    for rel, text in piezas(receta_name).items():
+        target = root / rel
+        finales[rel] = huella(text)
+        if target.is_symlink():
+            raise Fallo(f"{rel} es un enlace simbólico; no lo sigo.")
+        if not target.exists():
+            escribir(target, text, False, nuevas, [], root)
+            continue
+        actual = huella(target.read_text("utf-8"))
+        conocidas = {manifiesto.get("piezas", {}).get(rel)}
+        conocidas |= set(antiguas["piezas"].get(rel, []))
+        if rel == CI:
+            conocidas |= set(antiguas["ci"].get(receta_name, []))
+        if actual == finales[rel]:
+            al_dia += 1
+        elif rel == "02-DOCS/wiki/factory/pendientes.md":
+            al_dia += 1  # las dudas apuntadas son del proyecto
+        elif actual in conocidas:
+            escribir(target, text, True, actualizadas, [], root)
+        else:
+            copia = pendiente / rel
+            copia.parent.mkdir(parents=True, exist_ok=True)
+            copia.write_text(text, "utf-8")
+            retocadas.append(rel)
+    if receta_name is None:
+        retocadas.append(CI)  # sin saber la receta no hay versión nueva que ofrecer
+    guardar_manifiesto(root, receta_name, finales)
+    return {"proyecto": str(root), "version_anterior": manifiesto.get("version"),
+            "version": version(), "receta": receta_name, "actualizadas": actualizadas,
+            "nuevas": nuevas, "ya_al_dia": al_dia, "retocadas_sin_tocar": retocadas,
+            "versiones_nuevas_en": str(pendiente) if pendiente.is_dir() else None}
+
+
 def instalar(destino: Path, receta_name: str, etiqueta: str, extra: list[str], forzar: bool) -> dict:
     todas = recetas()
     if receta_name not in todas:
@@ -153,20 +262,18 @@ def instalar(destino: Path, receta_name: str, etiqueta: str, extra: list[str], f
     hechos: list[str] = []
     saltados: list[str] = []
 
-    for source in sorted(PLANTILLA.rglob("*")):
-        if not source.is_file():
-            continue
-        target = root / source.relative_to(PLANTILLA)
-        if target.exists() and not forzar:
-            saltados.append(str(target.relative_to(root)))
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        hechos.append(str(target.relative_to(root)))
-
-    escribir(root / "fabrica.toml", fabrica_toml(todas[receta_name], etiqueta, extra), forzar, hechos, saltados, root)
-    escribir(root / ".github/workflows/ci.yml", ci_yml(receta_name), forzar, hechos, saltados, root)
+    anterior = leer_manifiesto(root)
+    huellas = dict(anterior.get("piezas", {}))
+    for rel, text in piezas(receta_name).items():
+        antes = len(hechos)
+        escribir(root / rel, text, forzar and rel not in DEL_PROYECTO, hechos, saltados, root)
+        if len(hechos) > antes:
+            huellas[rel] = huella(text)
+    escribir(root / "fabrica.toml", fabrica_toml(todas[receta_name], etiqueta, extra), False, hechos, saltados, root)
     escribir(root / ".gitleaks.toml", GITLEAKS, False, hechos, saltados, root)
+    # Si el control de calidad ya estaba, su receta es la que era, no la que se pide ahora.
+    receta_real = anterior.get("receta") if CI in saltados else receta_name
+    guardar_manifiesto(root, receta_real, huellas)
 
     ignore = root / ".gitignore"
     lines = ignore.read_text("utf-8").splitlines() if ignore.exists() else []
@@ -190,7 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--etiqueta", default="aprobado")
     parser.add_argument("--sensible", action="append", default=[],
                         help="ruta extra que pide tu etiqueta (se puede repetir)")
-    parser.add_argument("--forzar", action="store_true", help="sobrescribe lo que ya exista")
+    parser.add_argument("--forzar", action="store_true", help="vuelve a poner las piezas del sistema; respeta la configuración")
+    parser.add_argument("--actualizar", action="store_true",
+                        help="pone al día una fábrica ya instalada, sin tocar lo retocado")
     parser.add_argument("--recetas", action="store_true", help="lista las recetas y termina")
     args = parser.parse_args(argv)
     if args.recetas:
@@ -198,12 +307,12 @@ def main(argv: list[str] | None = None) -> int:
             estado = "probada" if data.get("probada") else "sin probar todavía"
             print(f"{name}: {data['nombre']} ({estado}). {data['para']}")
         return 0
-    if not args.receta:
+    if not args.receta and not args.actualizar:
         parser.error("falta --receta")
     try:
-        result = instalar(args.destino, args.receta, args.etiqueta, args.sensible, args.forzar)
+        result = actualizar(args.destino) if args.actualizar else instalar(args.destino, args.receta, args.etiqueta, args.sensible, args.forzar)
     except Fallo as error:
-        print(f"No he podido instalar: {error}", file=sys.stderr)
+        print(f"No he podido terminar: {error}", file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

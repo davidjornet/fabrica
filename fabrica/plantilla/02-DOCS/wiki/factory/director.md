@@ -53,6 +53,8 @@ no se despierta solo: tienes que programarlo tú.
 - **Qué haces en cada aviso:** lee `.fabrica/estado.md` y las respuestas nuevas.
   - Hay una pieza esperando tu revisión → revísala ahora y deja `APROBAR` o `CAMBIOS`, y después
     `SIGUIENTE`. Una pieza esperando revisión es la fábrica parada.
+  - Hay un aviso nuevo en «Avisos» → una pieza aprobada no pudo entrar. Mira el motivo y deja
+    `CAMBIOS #n` con lo que hay que arreglar, u otro `APROBAR #n` si ya está bien. Nadie más lo hará.
   - No hay nada nuevo → contesta con una sola línea y reprograma. No escribas a la persona.
   - Queda poca cola → escribe los pedidos siguientes antes de que se vacíe.
   - Algo es de la persona (su firma, una decisión suya, un fallo que no sabes resolver) → díselo en

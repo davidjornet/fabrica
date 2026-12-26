@@ -8,4 +8,4 @@ Cuenta el resultado en llano, a una persona sin conocimientos técnicos. Recuerd
 
 - El portero solo se instala si el proyecto es **privado**: ejecuta en este ordenador el código de cada entrega.
 - Dar a otra persona permiso de escritura en el proyecto equivale a dejarle ejecutar código en este ordenador. Antes de hacer público el proyecto o de añadir colaboradores, hay que quitar el portero (`/fabrica:portero quitar`).
-- Con el ordenador apagado o dormido, las entregas esperan en cola y arrancan solas al encenderlo.
+- Con el ordenador apagado o dormido, las entregas esperan en cola y arrancan solas al encenderlo. GitHub las da por fallidas si pasan más de 24 horas esperando: entonces hay que relanzarlas.

@@ -8,6 +8,7 @@ changes always wait for your permission. You say what you want, type `/turno`, a
 
 - `/fabrica:instalar` — installs the factory in your project, step by step, in plain language.
 - `/fabrica:comprobar` — checks everything is in place and explains how to fix what is missing.
+- `/fabrica:actualizar` — brings an installed factory up to date without losing your configuration.
 - `/fabrica:portero` — installs, starts, stops or removes the gatekeeper on your computer.
 
 Once installed, your project gets `/turno`, `/siguiente` and `/maraton`.
