@@ -56,6 +56,7 @@ Los scripts están en `${CLAUDE_PLUGIN_ROOT}/scripts/`. Lánzalos desde la carpe
 5. **Elige la receta** según lo que va a construir (ya te lo ha contado; no lo preguntes otra vez). Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --recetas` para ver las que hay. Si el proyecto ya tiene código, mira qué usa y recomienda tú. Si nada encaja, usa `otra`.
 
 6. **La zona restringida.** No preguntes: quedan protegidas las normas de la fábrica. Si por lo que ha contado el proyecto va a tener cobros o pagos, protege también esa carpeta con `--sensible carpeta/`. Al final dile que puede pedirle al director que proteja más cosas.
+   - Si el proyecto tiene o va a tener base de datos con cambios numerados (migraciones), activa después del paso 7 la sección `[zonas]` de `fabrica.toml` con la carpeta de esos cambios: así dos programadores nunca la tocan a la vez.
 
 7. **Instala las piezas.** Ejecuta `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/instalar.py" --receta <receta> [--sensible ...]`. Resume en una frase lo instalado. Si dice que algo «ya estaba», no lo sobrescribas sin preguntar.
    - Con la receta `otra`: escribe tú en `fabrica.toml` los cuatro comandos de `[comprobaciones]` adecuados para este proyecto (donde ponga PENDIENTE), y añade en `.github/workflows/ci.yml` los pasos de preparación que hagan falta antes de cada comprobación. Pruébalos.

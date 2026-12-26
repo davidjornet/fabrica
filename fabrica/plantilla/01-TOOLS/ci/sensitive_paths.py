@@ -12,6 +12,7 @@ import tomllib
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 CONFIG_NAME = "fabrica.toml"
 
@@ -61,6 +62,35 @@ def touched_paths(files: Iterable[Mapping[str, str]]) -> set[str]:
         if "previous_filename" in file:
             paths.add(file["previous_filename"])
     return paths
+
+
+COMPARE_LIMIT = 300  # GitHub no da más ficheros en una comparación: con tantos, no se sabe
+
+
+def same_delivery(
+    before: Mapping[str, Any], after: Mapping[str, Any], commit: Mapping[str, Any], before_sha: str
+) -> bool:
+    """¿El cambio es solo una mezcla con la rama principal que deja la PR tal como estaba?
+
+    Compara lo que la PR cambia respecto a la rama principal antes y después. Ante la duda, no.
+    """
+    parents = [parent["sha"] for parent in commit["parents"]]
+    if len(parents) != 2 or parents[0] != before_sha:
+        return False
+    old, new = before["files"], after["files"]
+    if len(old) != len(new) or len(old) >= COMPARE_LIMIT:
+        return False
+    by_name = {file["filename"]: file for file in old}
+    for file in new:
+        was = by_name.get(file["filename"])
+        if was is None or any(
+            was.get(key) != file.get(key) for key in ("status", "previous_filename")
+        ):
+            return False
+        same_text = bool(file.get("patch")) and file["patch"] == was.get("patch")
+        if file["sha"] != was["sha"] and not same_text:
+            return False
+    return True
 
 
 def is_sensitive(path: str, entries: Sequence[str]) -> bool:
@@ -115,7 +145,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--etiqueta", action="store_true", help="solo escribe el nombre de la etiqueta"
     )
     parser.add_argument("--config", type=Path, default=Path(CONFIG_NAME))
+    parser.add_argument(
+        "--misma-entrega",
+        nargs=4,
+        metavar=("ANTES", "DESPUES", "COMMIT", "SHA_ANTES"),
+        help="sale con 0 si la PR solo se ha puesto al día y su contenido no ha cambiado",
+    )
     args = parser.parse_args(argv)
+    if args.misma_entrega:
+        *names, before_sha = args.misma_entrega
+        try:
+            data = [json.loads(Path(name).read_text("utf-8")) for name in names]
+            same = same_delivery(data[0], data[1], data[2], before_sha)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"No puedo comparar la PR con la de antes: {error}")
+            return 1
+        return 0 if same else 1
 
     try:
         rules = load_rules(args.config)

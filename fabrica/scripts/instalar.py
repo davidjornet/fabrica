@@ -99,6 +99,11 @@ minutos_sin_ordenes = 1440
 minutos_maximos_esperando = 1440
 pausa_tras_pantallas = false
 
+# Lo que solo puede cambiar un pedido a la vez, aunque haya varios programadores: el nombre que
+# quieras y sus rutas. Quita las almohadillas si el proyecto tiene base de datos.
+# [zonas]
+# base-de-datos = ["migrations/"]
+
 # Opcional: un comando que pone al día tu entorno local tras cada fusión. Quita las almohadillas
 # y escribe el tuyo si lo necesitas.
 # [actualizar]

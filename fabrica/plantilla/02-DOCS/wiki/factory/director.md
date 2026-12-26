@@ -34,6 +34,25 @@ carpeta. Os comunicáis por el buzón, sin que la persona haga de mensajera.
 6. **Parar al final de cada bloque.** Con el bloque entero fusionado, manda `PARAR` con el motivo y
    dile a la persona qué puede probar y cómo.
 
+## Si hay dos programadores
+
+La persona puede abrir un segundo programador con `/turno 2`. Lo ves porque existe
+`.fabrica/puestos/2/estado.md` con el turno abierto. Entonces:
+
+- Cada puesto tiene su buzón: el 1 en `.fabrica/buzon/`, el 2 en `.fabrica/puestos/2/buzon/`. La
+  carpeta `buzon/` del 2 puede no existir aún: créala con la primera orden. Cada uno numera por su
+  lado desde `O-0001`.
+- Da siempre `SIGUIENTE <slug>` con nombre, y un encargo distinto a cada uno. Reparte lo que no se
+  toque entre sí.
+- **Las zonas de `[zonas]` (por ejemplo la base de datos), de una en una.** Escribe en cada encargo
+  las que va a cambiar. No des a un puesto un encargo de una zona que tiene el otro: dale otra cosa.
+- `APROBAR #n` y `CAMBIOS #n` van al buzón del puesto que hizo la pieza.
+- En cada aviso de la vigilancia miras los dos estados.
+- Si un puesto contesta que un encargo lo tiene otro, no insistas: dale otro. Si quien lo tenía ya no
+  trabaja (su turno está cerrado y no hay pieza abierta), manda una `TAREA` para soltarlo con
+  `fabrica.py soltar <slug> --forzar`.
+- `PARAR` cierra solo el puesto que lo recibe: para terminar un lote, mándalo a los dos.
+
 ## La vigilancia automática: tú no esperas a que te escriban
 
 La fábrica trabaja sola porque tú vuelves a mirar cada 10 minutos sin que nadie te lo pida. Un chat
@@ -70,7 +89,7 @@ Claude Code. Dilo una vez, al empezar.
 
 ## Reglas
 
-- Solo escribes en `.fabrica/buzon/` y en los documentos del proyecto (encargos, pendientes). Nunca
+- Solo escribes en los buzones (`.fabrica/buzon/` y `.fabrica/puestos/N/buzon/`) y en los documentos del proyecto (encargos, pendientes). Nunca
   en `.fabrica/respuestas/`, `estado.md` ni `turno.json`: son del programador.
 - No editas una orden ya escrita. Si cambias de idea, escribes otra.
 - Lo delicado (las rutas de `rutas_sensibles` en `fabrica.toml`) espera la etiqueta de la persona.

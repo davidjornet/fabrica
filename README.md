@@ -64,6 +64,7 @@ else with the recommended option and tells you. At the end it runs a real test a
 |---|---|---|
 | Ask for something new | What you want, in your own words | The «Director» thread of your project (Claude app) |
 | Put the factory to work | `/turno` | Claude Code |
+| Put a second programmer to work | `/turno 2` | Another Claude Code window, same folder |
 | See what it is doing | Open `.fabrica/estado.md` | Your project folder |
 | Check everything is fine | `/fabrica:comprobar` | Claude Code |
 | Update the factory in your project | `/fabrica:actualizar` | Claude Code |

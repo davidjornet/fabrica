@@ -5,12 +5,15 @@ description: (una frase: qué se pide y para qué)
 slug: nombre-corto-sin-espacios
 status: plantilla
 priority: 10
+zonas: []
 ---
 
 # Encargo — (título corto)
 
 > Para escribir un encargo de verdad: copia este fichero con otro nombre, rellénalo y cambia
 > `status: plantilla` por `status: pending`. Número de `priority` más bajo = se hace antes.
+> En `zonas` van las de `[zonas]` de `fabrica.toml` que este encargo va a cambiar, por ejemplo
+> `[base-de-datos]`. Solo un encargo a la vez puede tener cada zona.
 
 ## Contexto
 

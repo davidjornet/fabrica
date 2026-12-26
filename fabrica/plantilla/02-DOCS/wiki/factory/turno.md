@@ -27,8 +27,14 @@ El programador:
 `PARAR`, o si pasa un día entero sin órdenes. También puedes pararlo tú en Claude Code cuando
 quieras. Para reabrirlo: `/turno`.
 
+**Dos programadores a la vez.** Abre otra ventana de Claude Code en la misma carpeta y escribe
+`/turno 2`. Cada uno tiene su buzón y no se pisan: antes de empezar un pedido lo reservan, solo uno
+a la vez toca la base de datos, y las piezas entran en el almacén de una en una. Gastan el doble de
+tu uso de Claude.
+
 **Dónde mirar.** El fichero `.fabrica/estado.md`, en la carpeta del proyecto, dice en todo momento
-qué se está haciendo y qué espera a quién.
+qué se está haciendo y qué espera a quién. El del segundo programador es
+`.fabrica/puestos/2/estado.md`.
 
 ## Para el director: el protocolo
 
@@ -41,6 +47,10 @@ Todo vive en `.fabrica/`, en la carpeta principal del proyecto. Git no lo sigue.
 | `.fabrica/estado.md` | Solo el programador | Dónde está todo: qué hace, qué entregas esperan revisión, cuáles esperan la etiqueta, avisos |
 | `.fabrica/turno.json` | Solo el programador | El estado en bruto. No se edita |
 | `.fabrica/conversaciones/` | El plugin | Copia legible de lo que ha dicho el programador en cada sesión |
+
+**Varios puestos.** Todo lo de la tabla es del puesto 1. El puesto `N` tiene lo mismo dentro de
+`.fabrica/puestos/N/` (`buzon/`, `respuestas/`, `estado.md`), con su propia numeración desde
+`O-0001`. `APROBAR` y `CAMBIOS` van al buzón del puesto que hizo la entrega.
 
 Nunca escriben los dos en el mismo fichero. Una orden ya escrita no se edita: si cambias de idea,
 escribe otra.
@@ -85,5 +95,11 @@ entrega que toque `.fabrica/` no se fusiona nunca.
 - La configuración está en `fabrica.toml`.
 - Lo que decide (validar órdenes, comprobar si una entrega se puede fusionar, fusionar, esperar) lo
   hace la herramienta, no el modelo. El texto de `/turno` solo encadena esos pasos.
+- Las reservas son apuntes en GitHub fuera de las ramas (`refs/fabrica/`): qué encargo o zona tiene
+  cada puesto. No llevan código ni órdenes. `fabrica.py reservas` las enseña. Se sueltan solas al
+  entrar o cerrarse la entrega; una abandonada se suelta con `fabrica.py soltar <slug> --forzar`.
+- Una entrega aprobada entra solo si está al día. Si otra entró antes, la herramienta la pone al día
+  y espera a que pase otra vez las comprobaciones. Ni el `APROBAR` ni la etiqueta se pierden, porque
+  lo que cambia la entrega sigue siendo lo mismo.
 - Para esperar, el programador lanza `esperar` en segundo plano: la sesión no gasta nada hasta que
   llega una orden, cambia una entrega vigilada o se acaba el tiempo.

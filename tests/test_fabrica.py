@@ -224,13 +224,45 @@ class FakeGit:
     def tracked_buzon(self, root: Path) -> frozenset[str]:
         return self.tracked
 
-    def update_main(self, root: Path) -> str:
+    def update_main(self, root: Path, *, dirty_ok: bool = False) -> str:
         self.updated += 1
         return "main al día"
 
 
+class FakeReservas:
+    """El mismo contrato que `origin`: poner es atómico y quitar exige que sea el mismo apunte."""
+
+    def __init__(self) -> None:
+        self.refs: dict[str, tuple[str, dict[str, str]]] = {}
+        self.count = 0
+        self.broken = False
+
+    def poner(self, ref: str, datos: dict[str, str]) -> bool:
+        if self.broken:
+            raise fabrica.FabricaError("No hay conexión con origin.")
+        if ref in self.refs:
+            return False
+        self.count += 1
+        self.refs[ref] = (f"r{self.count}", dict(datos))
+        return True
+
+    def lista(self) -> list[object]:
+        if self.broken:
+            raise fabrica.FabricaError("No hay conexión con origin.")
+        return [fabrica.Reserva(ref, sha, data) for ref, (sha, data) in sorted(self.refs.items())]
+
+    def quitar(self, reserva: Any) -> bool:
+        if self.refs.get(reserva.ref, ("", {}))[0] != reserva.sha:
+            return False
+        del self.refs[reserva.ref]
+        return True
+
+
 class FakeGitHub:
     def __init__(self) -> None:
+        self.main_moves = 0  # cuántos cambios de main le faltan a cualquier PR
+        self.updates: list[int] = []
+        self.update_error: str | None = None
         self.prs: dict[int, object] = {}
         self.merged: list[tuple[int, str]] = []
         self.views = 0
@@ -253,6 +285,7 @@ class FakeGitHub:
         labeled_at: str = "2026-11-25T11:00:00Z",
         gate: str | None = "ok",
         gate_at: str | None = None,
+        branch: str | None = None,
     ) -> None:
         """`gate` es el estado del check de etiqueta (`etq`); `None` = aún no consta."""
         # Un verde termina después de la etiqueta salvo que el test diga otra cosa.
@@ -276,6 +309,7 @@ class FakeGitHub:
             mergeable=mergeable,
             committed_at=committed_at,
             label_events=tuple((label, labeled_at) for label in labels),
+            branch=branch or f"feat/entrega-{number}",
         )
 
     def view(self, number: int) -> object:
@@ -287,6 +321,20 @@ class FakeGitHub:
     def merge_squash(self, number: int, head_sha: str) -> None:
         self.merged.append((number, head_sha))
 
+    def behind(self, head_sha: str) -> int:
+        return self.main_moves
+
+    def update_branch(self, number: int, head_sha: str) -> str:
+        if self.update_error:
+            raise fabrica.FabricaError(self.update_error)
+        self.updates.append(number)
+        self.main_moves = 0
+        new = f"{head_sha}+main"
+        self.prs[number] = fabrica_replace(
+            self.prs[number], head_sha=new, committed_at="2026-11-25T13:00:00Z"
+        )
+        return new
+
 
 class Box:
     """Una carpeta principal temporal con su fabrica.toml y la herramienta lista para correr."""
@@ -297,6 +345,11 @@ class Box:
         write_config(self.root)
         self.git = FakeGit(self.root)
         self.gh = FakeGitHub()
+        self.reservas = FakeReservas()
+        self.session: str | None = None
+        self.alive: set[str] = set()
+        self.checks_run: list[tuple[str, Path]] = []
+        self.check_code = 0
         self.buzon = self.root / ".fabrica" / "buzon"
         self.now = datetime(2026, 11, 25, 10, 0, tzinfo=UTC)
         self.sleeps: list[float] = []
@@ -341,6 +394,11 @@ class Box:
             now=lambda: self.now,
             sleep=self.sleep,
             settle_seconds=self.settle,
+            reservas=self.reservas,
+            session=lambda: self.session,
+            alive=lambda mark: mark in self.alive,
+            machine_dir=self.root.parent / "ordenador",
+            run_check=lambda command, cwd: self.checks_run.append((command, cwd)) or self.check_code,
             out=out,
             err=err,
         )

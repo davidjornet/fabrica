@@ -18,9 +18,10 @@ import tempfile
 import time
 import tomllib
 import unicodedata
+import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import AbstractContextManager, contextmanager, suppress
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, TextIO, TypeVar
@@ -28,10 +29,16 @@ from typing import Any, Protocol, TextIO, TypeVar
 MAIN_BRANCH = "main"
 CONFIG_NAME = "fabrica.toml"
 BASE_DIR = ".fabrica"
+FIRST_POST = "1"
+POST = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}\Z")
 
 
 class FabricaError(Exception):
     """Un fallo que se cuenta en llano y no necesita traza."""
+
+
+class PostBusy(FabricaError):
+    """El puesto o el encargo ya lo tiene otro programador."""
 
 
 # --- configuración -----------------------------------------------------------------------------
@@ -57,6 +64,8 @@ class Config:
     actualizar_minutos: int = 20
     actualizar_lineas: str = ""
     actualizar_rutas_que_paran: tuple[str, ...] = ()
+    # Lo que solo puede cambiar una entrega a la vez (sección [zonas]): nombre y rutas.
+    zonas: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 def _section(data: Mapping[str, Any], name: str) -> Mapping[str, Any]:
@@ -74,15 +83,19 @@ def _text(section: Mapping[str, Any], name: str, key: str) -> str:
 
 
 def _texts(
-    section: Mapping[str, Any], name: str, key: str, *, required: bool = False
+    section: Mapping[str, Any],
+    name: str,
+    key: str,
+    *,
+    required: bool = False,
+    why: str = "sin rutas sensibles no hay nada que proteger.",
 ) -> tuple[str, ...]:
     value = section.get(key)
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise FabricaError(f"En {CONFIG_NAME}, `{key}` en [{name}] debe ser una lista de textos.")
     if required and not value:
         raise FabricaError(
-            f"En {CONFIG_NAME}, `{key}` en [{name}] no puede estar vacía: "
-            "sin rutas sensibles no hay nada que proteger."
+            f"En {CONFIG_NAME}, `{key}` en [{name}] no puede estar vacía: {why}"
         )
     return tuple(value)
 
@@ -128,6 +141,23 @@ def _update_section(data: Mapping[str, Any]) -> tuple[str, int, str, tuple[str, 
             ) from error
     stops = _texts(section, "actualizar", "rutas_que_paran") if "rutas_que_paran" in section else ()
     return command, minutes, lines, stops
+
+
+def _zones_section(data: Mapping[str, Any]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    section = data.get("zonas")
+    if section is None:
+        return ()
+    if not isinstance(section, dict):
+        raise FabricaError(f"En {CONFIG_NAME}, [zonas] debe ser una sección.")
+    zones = []
+    for name in section:
+        if not SLUG.match(name):
+            raise FabricaError(
+                f"En {CONFIG_NAME}, el nombre {name!r} de [zonas] no vale: "
+                "minúsculas, cifras y guiones."
+            )
+        zones.append((name, _texts(section, "zonas", name, required=True, why="sin rutas no hay zona.")))
+    return tuple(zones)
 
 
 def load_config(path: Path) -> Config:
@@ -176,6 +206,7 @@ def load_config(path: Path) -> Config:
         actualizar_minutos=update_minutes,
         actualizar_lineas=update_lines,
         actualizar_rutas_que_paran=update_stops,
+        zonas=_zones_section(data),
     )
 
 
@@ -191,8 +222,11 @@ def find_config(main_root: Path, cwd: Path) -> Path:
 class Git(Protocol):
     def main_root(self, cwd: Path) -> Path: ...
 
-    def update_main(self, root: Path) -> str:
-        """Pone la rama principal al día, sin tocar nada si no es seguro. Devuelve qué hizo."""
+    def update_main(self, root: Path, *, dirty_ok: bool = False) -> str:
+        """Pone la rama principal al día, sin tocar nada si no es seguro. Devuelve qué hizo.
+
+        Con `dirty_ok` sigue aunque haya cambios sin guardar: git no pisa ninguno.
+        """
         ...
 
     def tracked_buzon(self, root: Path) -> frozenset[str]:
@@ -227,12 +261,42 @@ class PrInfo:
     mergeable: str = "MERGEABLE"
     committed_at: str | None = None
     label_events: tuple[tuple[str, str], ...] = ()
+    branch: str = ""
 
 
 class GitHub(Protocol):
     def view(self, number: int) -> PrInfo: ...
 
     def merge_squash(self, number: int, head_sha: str) -> None: ...
+
+    def behind(self, head_sha: str) -> int:
+        """Cuántos cambios de la rama principal le faltan a ese commit."""
+        ...
+
+    def update_branch(self, number: int, head_sha: str) -> str:
+        """Mete la rama principal en la de la PR y devuelve el commit nuevo."""
+        ...
+
+
+@dataclass(frozen=True)
+class Reserva:
+    ref: str
+    sha: str
+    datos: Mapping[str, str]
+
+
+class Reservas(Protocol):
+    """Apuntes compartidos por todos los puestos, también a distancia. Poner uno es atómico."""
+
+    def poner(self, ref: str, datos: Mapping[str, str]) -> bool:
+        """Lo pone solo si no existe. `False` = ya lo tenía alguien."""
+        ...
+
+    def lista(self) -> list[Reserva]: ...
+
+    def quitar(self, reserva: Reserva) -> bool:
+        """Lo quita solo si sigue siendo el mismo apunte."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -276,6 +340,11 @@ def run_update(argv: list[str], cwd: Path, timeout: float) -> UpdateOutcome:
     return UpdateOutcome(proc.returncode, output or "")
 
 
+def run_check(command: str, cwd: Path) -> int:
+    """Una comprobación de `fabrica.toml`, tal como está escrita, con su salida a la vista."""
+    return subprocess.run(command, cwd=cwd, shell=True, check=False).returncode  # noqa: S602
+
+
 class GitCli:
     def main_root(self, cwd: Path) -> Path:
         try:
@@ -300,14 +369,14 @@ class GitCli:
             check=False,
         )
 
-    def update_main(self, root: Path) -> str:
+    def update_main(self, root: Path, *, dirty_ok: bool = False) -> str:
         branch = self._git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         if branch != MAIN_BRANCH:
             return (
                 f"La carpeta principal está en {branch or 'una rama desconocida'}, no la actualizo."
             )
         dirty = self._git(root, "status", "--porcelain", "--untracked-files=no").stdout.strip()
-        if dirty:
+        if dirty and not dirty_ok:
             return "La carpeta principal tiene cambios sin guardar; no la actualizo."
         fetched = self._git(root, "fetch", "origin", MAIN_BRANCH)
         if fetched.returncode != 0:
@@ -335,6 +404,8 @@ class GitCli:
 
 
 GhRunner = Callable[[list[str]], str]
+UPDATE_TRIES = 20
+UPDATE_PAUSE = 3.0
 
 
 def _run_gh(args: list[str]) -> str:
@@ -403,6 +474,7 @@ def parse_pr(
                 for item in view["statusCheckRollup"]
             ),
             head_sha=str(view["headRefOid"]),
+            branch=str(view.get("headRefName") or ""),
             base=str(view["baseRefName"]),
             mergeable=str(view["mergeable"]).upper(),
             committed_at=committed_at,
@@ -413,13 +485,54 @@ def parse_pr(
 
 
 class GhCli:
-    def __init__(self, runner: GhRunner = _run_gh) -> None:
+    def __init__(
+        self, runner: GhRunner = _run_gh, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
         self._run = runner
+        self._sleep = sleep
+
+    def _compare(self, head_sha: str, key: str) -> int:
+        path = f"repos/{{owner}}/{{repo}}/compare/{MAIN_BRANCH}...{head_sha}"
+        text = self._run(["api", path, "--jq", f".{key}"]).strip()
+        if not text.isdigit():
+            raise FabricaError("GitHub no dice si la PR está al día con la rama principal.")
+        return int(text)
+
+    def behind(self, head_sha: str) -> int:
+        return self._compare(head_sha, "behind_by")
+
+    def update_branch(self, number: int, head_sha: str) -> str:
+        """GitHub hace la mezcla. Solo se acepta si el resultado es esa mezcla y nada más."""
+        pull = f"repos/{{owner}}/{{repo}}/pulls/{number}"
+        self._run(
+            ["api", "-X", "PUT", f"{pull}/update-branch", "-f", f"expected_head_sha={head_sha}"]
+        )
+        new = head_sha
+        for _ in range(UPDATE_TRIES):
+            new = self._run(["api", pull, "--jq", ".head.sha"]).strip()
+            if new != head_sha:
+                break
+            self._sleep(UPDATE_PAUSE)
+        else:
+            raise FabricaError(f"GitHub no ha puesto al día la PR #{number} a tiempo.")
+        parents = self._run(
+            [
+                "api",
+                f"repos/{{owner}}/{{repo}}/commits/{new}",
+                "--jq",
+                '[.parents[].sha] | join(" ")',
+            ]
+        ).split()
+        if len(parents) != 2 or parents[0] != head_sha or self._compare(parents[1], "ahead_by"):
+            raise FabricaError(
+                f"La PR #{number} ha cambiado mientras se ponía al día; hace falta otro APROBAR."
+            )
+        return new
 
     def view(self, number: int) -> PrInfo:
         fields = (
             "state,isDraft,headRefOid,changedFiles,labels,statusCheckRollup,"
-            "baseRefName,mergeable"
+            "baseRefName,headRefName,mergeable"
         )
         view = self._run(["pr", "view", str(number), "--json", fields])
         # La fecha se pide para el último commit exacto: la lista de commits de una PR que da
@@ -457,21 +570,164 @@ class GhCli:
         self._run(["pr", "merge", str(number), "--squash", "--match-head-commit", head_sha])
 
 
+# --- reservas ------------------------------------------------------------------------------------
+
+RESERVAS_REF = "refs/fabrica/"
+REF_ENTREGA = RESERVAS_REF + "reservas/"
+REF_ZONA = RESERVAS_REF + "zonas/"
+REF_ENTRADA = RESERVAS_REF + "entrada"
+
+
+class GitReservas:
+    """Cada apunte es una referencia en `origin`, fuera de las ramas, con sus datos en el mensaje.
+
+    `git push` con `--force-with-lease` vacío solo crea la referencia si no existe: aunque dos
+    puestos lo intenten a la vez, solo uno la pone. No lleva código ni órdenes.
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def _git(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        who = {
+            "GIT_AUTHOR_NAME": "fabrica",
+            "GIT_AUTHOR_EMAIL": "fabrica@localhost",
+            "GIT_COMMITTER_NAME": "fabrica",
+            "GIT_COMMITTER_EMAIL": "fabrica@localhost",
+            "GIT_TERMINAL_PROMPT": "0",
+            "LC_ALL": "C",
+        }
+        try:
+            return subprocess.run(  # noqa: S603
+                ["git", "-C", str(self.root), *args],  # noqa: S607
+                input=stdin,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+                env={**os.environ, **who},
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise FabricaError(f"No puedo hablar con origin para las reservas: {error}") from error
+
+    def _ok(self, *args: str, stdin: str = "") -> str:
+        done = self._git(*args, stdin=stdin)
+        if done.returncode != 0:
+            raise FabricaError(f"Las reservas en origin fallaron: {clean_line(done.stderr)}")
+        return done.stdout.strip()
+
+    def _remote(self, pattern: str) -> dict[str, str]:
+        lines = self._ok("ls-remote", "origin", pattern).splitlines()
+        return {ref: sha for sha, ref in (line.split("\t", 1) for line in lines)}
+
+    def poner(self, ref: str, datos: Mapping[str, str]) -> bool:
+        tree = self._ok("mktree")
+        message = json.dumps(dict(datos), ensure_ascii=False)
+        sha = self._ok("-c", "commit.gpgsign=false", "commit-tree", tree, stdin=message)
+        # Sin los hooks del proyecto: no se sube código, solo un apunte vacío.
+        push = self._git(
+            "push", "--no-verify", "--quiet", f"--force-with-lease={ref}:", "origin", f"{sha}:{ref}"
+        )
+        if push.returncode == 0:
+            return True
+        if ref in self._remote(ref):
+            return False
+        raise FabricaError(f"No pude apuntar la reserva en origin: {clean_line(push.stderr)}")
+
+    def lista(self) -> list[Reserva]:
+        found = []
+        for ref, sha in sorted(self._remote(RESERVAS_REF + "*").items()):
+            if self._git("cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:
+                fetched = self._git("fetch", "--quiet", "--no-tags", "--depth=1", "origin", ref)
+                if fetched.returncode != 0:
+                    continue  # la acaban de quitar
+            text = self._git("log", "-1", "--format=%B", sha).stdout
+            try:
+                data = json.loads(text)
+                datos = {str(k): str(v) for k, v in data.items()}
+            except (json.JSONDecodeError, AttributeError):
+                datos = {}
+            found.append(Reserva(ref, sha, datos))
+        return found
+
+    def quitar(self, reserva: Reserva) -> bool:
+        lease = f"--force-with-lease={reserva.ref}:{reserva.sha}"
+        push = self._git("push", "--no-verify", "--quiet", lease, "origin", f":{reserva.ref}")
+        return push.returncode == 0
+
+
+# --- quién tiene el puesto -----------------------------------------------------------------------
+
+
+def _ps(pid: int, field_name: str) -> str:
+    try:
+        done = subprocess.run(  # noqa: S603
+            ["ps", "-o", f"{field_name}=", "-p", str(pid)],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except OSError:
+        return ""
+    return " ".join(done.stdout.split())
+
+
+def process_mark(pid: int) -> str | None:
+    """Un proceso concreto: su número y cuándo arrancó (los números se reutilizan)."""
+    started = _ps(pid, "lstart")
+    return f"{pid} {started}" if started else None
+
+
+def session_mark() -> str | None:
+    """La ventana del programador: el proceso `claude` del que cuelga esta herramienta."""
+    pid = os.getppid()
+    for _ in range(12):
+        if pid <= 1:
+            return None
+        if _ps(pid, "comm").rsplit("/", 1)[-1] == "claude":
+            return process_mark(pid)
+        parent = _ps(pid, "ppid")
+        if not parent.isdigit():
+            return None
+        pid = int(parent)
+    return None
+
+
+def mark_is_alive(mark: str) -> bool:
+    pid = mark.split(" ", 1)[0]
+    return pid.isdigit() and process_mark(int(pid)) == mark
+
+
 # --- sitios y entorno ----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Store:
-    """Los ficheros del turno, siempre en la carpeta principal del repo."""
+    """Los ficheros del turno de un puesto, siempre en la carpeta principal del repo.
+
+    El puesto 1 vive en `.fabrica/`, como siempre; los demás, en `.fabrica/puestos/<puesto>/`.
+    """
 
     root: Path
+    puesto: str = "1"
     tracked: frozenset[str] = frozenset()
     clock: Callable[[], datetime] | None = None
     settle: float = 0.0
 
     @property
-    def base(self) -> Path:
+    def common(self) -> Path:
+        """Lo que comparten todos los puestos de esta carpeta."""
         return self.root / BASE_DIR
+
+    @property
+    def base(self) -> Path:
+        if self.puesto == FIRST_POST:
+            return self.common
+        return self.common / "puestos" / self.puesto
+
+    def tracked_name(self, name: str) -> str:
+        return (self.buzon / name).relative_to(self.root).as_posix()
 
     @property
     def lock_file(self) -> Path:
@@ -480,6 +736,8 @@ class Store:
     def check(self) -> None:
         """Nada de `.fabrica/` puede ser un enlace simbólico: no se sigue, se rechaza."""
         for path in (
+            self.common,
+            self.common / "puestos",
             self.base,
             self.buzon,
             self.respuestas,
@@ -522,6 +780,11 @@ class Env:
     out: TextIO = field(default_factory=lambda: sys.stdout)
     err: TextIO = field(default_factory=lambda: sys.stderr)
     update: UpdateRunner = field(default=run_update)
+    reservas: Reservas | None = None  # por defecto, las de `origin`
+    session: Callable[[], str | None] = field(default=session_mark)
+    alive: Callable[[str], bool] = field(default=mark_is_alive)
+    machine_dir: Path = field(default_factory=lambda: Path.home() / ".cache" / "fabrica")
+    run_check: Callable[[str, Path], int] = field(default=run_check)
 
 
 # --- órdenes -------------------------------------------------------------------------------------
@@ -613,7 +876,7 @@ def read_order(path: Path, store: Store) -> Order:
     if match is None:
         raise FabricaError(f"{path.name} no es un nombre de orden.")
     order_id = match.group(1)
-    if f"{BASE_DIR}/buzon/{path.name}" in store.tracked:
+    if store.tracked_name(path.name) in store.tracked:
         return _invalid(
             order_id, "El fichero está bajo control de git: una orden nunca vive en git."
         )
@@ -731,6 +994,7 @@ def new_turno(moment: datetime) -> dict[str, Any]:
         "aprobaciones": {},
         "avisos": [],
         "fusionadas": [],
+        "sesion": None,
     }
 
 
@@ -763,6 +1027,7 @@ def load_turno(store: Store) -> dict[str, Any] | None:
     data.setdefault("aprobaciones", {})
     data.setdefault("avisos", [])
     data.setdefault("fusionadas", [])
+    data.setdefault("sesion", None)
     return data  # type: ignore[no-any-return]
 
 
@@ -773,8 +1038,11 @@ def add_notice(turno: dict[str, Any], text: str) -> None:
     turno["avisos"] = [*turno["avisos"], notice][-MAX_NOTICES:]
 
 
-def render_estado(turno: dict[str, Any] | None, config: Config | None) -> str:
-    lines = ["# Estado del turno", ""]
+def render_estado(
+    turno: dict[str, Any] | None, config: Config | None, puesto: str = FIRST_POST
+) -> str:
+    title = "# Estado del turno" if puesto == FIRST_POST else f"# Estado del turno (puesto {puesto})"
+    lines = [title, ""]
     if turno is None:
         return "\n".join([*lines, "No hay ningún turno abierto.", ""])
     if turno["abierto"]:
@@ -821,19 +1089,34 @@ def render_estado(turno: dict[str, Any] | None, config: Config | None) -> str:
 
 def save_turno(store: Store, turno: dict[str, Any], config: Config | None) -> None:
     write_atomic(store.turno_json, json.dumps(turno, ensure_ascii=False, indent=2) + "\n")
-    write_atomic(store.estado_md, render_estado(turno, config))
+    write_atomic(store.estado_md, render_estado(turno, config, store.puesto))
 
 
 @contextmanager
-def locked(store: Store) -> Iterator[None]:
-    """Cerrojo de `turno.lock`: quien lee, cambia y guarda el turno no deja que otro se cuele."""
-    store.base.mkdir(parents=True, exist_ok=True)
-    fd = os.open(store.lock_file, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+def file_lock(path: Path, on_wait: Callable[[], None] | None = None) -> Iterator[None]:
+    """Un cerrojo del sistema: se suelta solo si el proceso muere."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if on_wait:
+                on_wait()
+            fcntl.flock(fd, fcntl.LOCK_EX)
         yield
     finally:
         os.close(fd)
+
+
+def locked(store: Store) -> AbstractContextManager[None]:
+    """Cerrojo de `turno.lock`: quien lee, cambia y guarda el turno no deja que otro se cuele."""
+    return file_lock(store.lock_file)
+
+
+def main_folder_lock(store: Store) -> AbstractContextManager[None]:
+    """La carpeta principal la comparten todos los puestos: solo uno la toca a la vez."""
+    return file_lock(store.common / "principal.lock")
 
 
 def try_config(env: Env, store: Store) -> Config | None:
@@ -977,13 +1260,21 @@ def cmd_estado(env: Env, store: Store, args: argparse.Namespace) -> int:
     watches = [_parse_watch(value) for value in args.vigilar]
     screens = detect_screens(env, args, config) if args.entrega else False
     notes: list[str] = []
+    session = env.session() if args.abrir else None
 
     def mutate(turno: dict[str, Any] | None) -> tuple[dict[str, Any] | None, None]:
         if args.abrir:
+            owner = turno["sesion"] if turno is not None and turno["abierto"] else None
+            if owner and owner != session and env.alive(owner):
+                raise PostBusy(
+                    f"El puesto {store.puesto} ya lo tiene otra ventana de programador abierta. "
+                    "Usa otro puesto."
+                )
             if turno is not None and turno["abierto"] and not args.nuevo:
                 notes.append(f"El turno ya estaba abierto desde {turno['desde']}; lo mantengo.")
             else:
                 turno = new_turno(env.now())
+            turno["sesion"] = session
         elif turno is None:
             raise FabricaError("No hay turno abierto. Ábrelo con `estado --abrir`.")
         elif not turno["abierto"]:
@@ -1022,11 +1313,232 @@ def cmd_estado(env: Env, store: Store, args: argparse.Namespace) -> int:
             turno["cierre"] = {"motivo": clean_line(args.cerrar), "cuando": stamp(env.now())}
         return turno, None
 
-    edit_turno(env, store, mutate, ignore_current=bool(args.abrir and args.nuevo))
+    try:
+        edit_turno(env, store, mutate, ignore_current=False)
+    except FabricaError as error:
+        # `--nuevo` es para cuando `turno.json` está roto; un puesto ocupado no lo está.
+        if isinstance(error, PostBusy) or not (args.abrir and args.nuevo):
+            raise
+        edit_turno(env, store, mutate, ignore_current=True)
     for note in notes:
         env.out.write(note + "\n")
     env.out.write(f"Estado al día: {store.estado_md}\n")
     return 0
+
+
+# --- reservar un encargo o una zona --------------------------------------------------------------
+
+EXIT_BUSY = 5
+ENTRY_STALE = 600.0  # segundos: una entrada que dura más se da por abandonada
+ENTRY_WAIT = 120.0
+ENTRY_PAUSE = 5.0
+
+
+def reservas_of(env: Env, store: Store) -> Reservas:
+    return env.reservas if env.reservas is not None else GitReservas(store.root)
+
+
+def machine_id(store: Store) -> str:
+    """Un número al azar para esta carpeta. No dice nada del ordenador: se ve en GitHub."""
+    path = store.common / "maquina"
+    with file_lock(store.common / "maquina.lock"):
+        if path.is_symlink():
+            raise FabricaError(f"{path} es un enlace simbólico y no lo sigo.")
+        if path.is_file() and (known := path.read_text("utf-8").strip()):
+            return known
+        new = uuid.uuid4().hex[:12]
+        write_atomic(path, new + "\n")
+        return new
+
+
+def person_name(store: Store) -> str:
+    done = subprocess.run(  # noqa: S603
+        ["git", "-C", str(store.root), "config", "user.name"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return clean_line(done.stdout, 60) or "alguien"
+
+
+def reservation_data(env: Env, store: Store, slug: str) -> dict[str, str]:
+    return {
+        "encargo": slug,
+        "quien": person_name(store),
+        "maquina": machine_id(store),
+        "puesto": store.puesto,
+        "desde": stamp(env.now()),
+    }
+
+
+def is_mine(store: Store, data: Mapping[str, str]) -> bool:
+    return data.get("maquina") == machine_id(store) and data.get("puesto") == store.puesto
+
+
+def told(data: Mapping[str, str]) -> str:
+    """Quién tiene una reserva, en llano. Los datos vienen de fuera: se limpian."""
+    who = clean_line(data.get("quien", "alguien"), 60)
+    post = clean_line(data.get("puesto", "?"), 40)
+    since = clean_line(data.get("desde", "?"), 40)
+    slug = clean_line(data.get("encargo", "?"), 80)
+    return f"{who}, puesto {post}, desde {since}, para «{slug}»"
+
+
+def find_reservation(items: Sequence[Reserva], ref: str) -> Reserva | None:
+    return next((item for item in items if item.ref == ref), None)
+
+
+def reserve(env: Env, store: Store, slug: str, zones: Sequence[str]) -> str | None:
+    """Reserva el encargo y sus zonas, todo o nada. Devuelve por qué no, o `None` si es suyo."""
+    book = reservas_of(env, store)
+    data = reservation_data(env, store, slug)
+    taken: list[str] = []
+    why: str | None = None
+    wanted = [(REF_ENTREGA + slug, f"El encargo «{slug}»")]
+    wanted += [(REF_ZONA + zone, f"La zona «{zone}»") for zone in sorted(set(zones))]
+    for ref, what in wanted:
+        if book.poner(ref, data):
+            taken.append(ref)
+            continue
+        holder = find_reservation(book.lista(), ref)
+        if holder and is_mine(store, holder.datos) and holder.datos.get("encargo") == slug:
+            continue
+        why = f"{what} ya lo tiene {told(holder.datos)}." if holder else f"{what} está cogido."
+        break
+    if why:
+        for item in book.lista():
+            if item.ref in taken and is_mine(store, item.datos):
+                book.quitar(item)
+    return why
+
+
+def release(env: Env, store: Store, slug: str) -> int:
+    """Suelta el encargo y las zonas que tenía, sea de quien sea. Devuelve cuántos apuntes."""
+    book = reservas_of(env, store)
+    gone = 0
+    for item in book.lista():
+        about = item.ref == REF_ENTREGA + slug or (
+            item.ref.startswith(REF_ZONA) and item.datos.get("encargo") == slug
+        )
+        if about and book.quitar(item):
+            gone += 1
+    return gone
+
+
+def release_for(env: Env, store: Store, pr: PrInfo) -> str:
+    """Al terminar una PR su encargo queda libre. Un fallo aquí se cuenta, pero no para nada."""
+    slug = pr.branch.removeprefix("feat/")
+    if slug == pr.branch or not SLUG.match(slug):
+        return ""
+    try:
+        release(env, store, slug)
+    except FabricaError as error:
+        return f" No pude soltar la reserva de «{slug}»: {error}"
+    return ""
+
+
+def cmd_reservar(env: Env, store: Store, args: argparse.Namespace) -> int:
+    if not SLUG.match(args.slug):
+        raise FabricaError("El slug del encargo: minúsculas, cifras y guiones.")
+    known = [name for name, _ in need_config(env, store).zonas]
+    for zone in args.zona:
+        if zone not in known:
+            listed = ", ".join(known) or "ninguna"
+            raise FabricaError(f"No conozco la zona {zone!r}. En [zonas] hay: {listed}.")
+    try:
+        why = reserve(env, store, args.slug, args.zona)
+    except FabricaError as error:
+        env.err.write(f"{error}\n")
+        return 1
+    if why:
+        env.out.write(f"No es tuyo: {why}\n")
+        return EXIT_BUSY
+    env.out.write(f"Reservado para el puesto {store.puesto}: {args.slug}.\n")
+    return 0
+
+
+def cmd_soltar(env: Env, store: Store, args: argparse.Namespace) -> int:
+    if not SLUG.match(args.slug):
+        raise FabricaError("El slug del encargo: minúsculas, cifras y guiones.")
+    try:
+        items = reservas_of(env, store).lista()
+        holder = find_reservation(items, REF_ENTREGA + args.slug)
+        if holder and not is_mine(store, holder.datos) and not args.forzar:
+            env.err.write(f"No lo suelto: lo tiene {told(holder.datos)}.\n")
+            return EXIT_BUSY
+        gone = release(env, store, args.slug)
+    except FabricaError as error:
+        env.err.write(f"{error}\n")
+        return 1
+    env.out.write(f"Libre: {args.slug}.\n" if gone else f"{args.slug} no estaba reservado.\n")
+    return 0
+
+
+def cmd_reservas(env: Env, store: Store, args: argparse.Namespace) -> int:
+    try:
+        items = reservas_of(env, store).lista()
+    except FabricaError as error:
+        env.err.write(f"{error}\n")
+        return 1
+    rows = []
+    for item in items:
+        if item.ref.startswith((REF_ENTREGA, REF_ZONA)):
+            kind = "encargo" if item.ref.startswith(REF_ENTREGA) else "zona"
+            rows.append(
+                {
+                    "tipo": kind,
+                    "nombre": item.ref.rsplit("/", 1)[-1],
+                    "mia": is_mine(store, item.datos),
+                    "quien": told(item.datos),
+                }
+            )
+    _dump(env, rows)
+    return 0
+
+
+def zone_conflict(env: Env, store: Store, config: Config, pr: PrInfo) -> str | None:
+    """Una PR que toca una zona que tiene otro encargo no puede entrar."""
+    touched = [
+        name
+        for name, routes in config.zonas
+        if any(path_matches(path, entry) for path in pr_paths(pr) for entry in routes)
+    ]
+    if not touched:
+        return None
+    slug = pr.branch.removeprefix("feat/")
+    items = reservas_of(env, store).lista()
+    for zone in touched:
+        holder = find_reservation(items, REF_ZONA + zone)
+        if holder and holder.datos.get("encargo") != slug:
+            return f"toca la zona «{zone}», que tiene {told(holder.datos)}"
+    return None
+
+
+@contextmanager
+def entry_turn(env: Env, store: Store, slug: str) -> Iterator[bool]:
+    """De una en una: `True` si es nuestro turno de meter una PR; `False` si hay otra entrando."""
+    book = reservas_of(env, store)
+    data = reservation_data(env, store, slug or "sin-nombre") | {"vez": uuid.uuid4().hex}
+    waited = 0.0
+    while not book.poner(REF_ENTRADA, data):
+        other = find_reservation(book.lista(), REF_ENTRADA)
+        since = _moment(other.datos.get("desde")) if other else None
+        if other and (since is None or (env.now() - since).total_seconds() > ENTRY_STALE):
+            book.quitar(other)
+            continue
+        if waited >= ENTRY_WAIT:
+            yield False
+            return
+        env.sleep(ENTRY_PAUSE)
+        waited += ENTRY_PAUSE
+    try:
+        yield True
+    finally:
+        # Lo que ya entró, entró: si no se puede soltar la vez, caduca sola.
+        with suppress(FabricaError):
+            mine = find_reservation(book.lista(), REF_ENTRADA)
+            if mine and mine.datos.get("vez") == data["vez"]:
+                book.quitar(mine)
 
 
 # --- fusión ---------------------------------------------------------------------------------------
@@ -1221,10 +1733,22 @@ def _pr_number(value: str) -> int:
     return int(match.group(1))
 
 
+def as_approved(turno: dict[str, Any] | None, pr: PrInfo) -> PrInfo:
+    """La PR con la fecha de su último cambio propio.
+
+    Cuando la herramienta la pone al día, GitHub añade una mezcla con la rama principal. Esa mezcla
+    no cambia lo que la persona vio, así que no hace vieja su etiqueta.
+    """
+    record = (turno or {}).get("aprobaciones", {}).get(str(pr.number))
+    if record and record["head_sha"] == pr.head_sha and record.get("contenido_de"):
+        return replace(pr, committed_at=record["contenido_de"])
+    return pr
+
+
 def cmd_comprobar_fusion(env: Env, store: Store, args: argparse.Namespace) -> int:
     number = _pr_number(args.pr)
     config = need_config(env, store)
-    verdict = check_merge(config, env.github.view(number))
+    verdict = check_merge(config, as_approved(load_turno(store), env.github.view(number)))
     _dump(
         env,
         {
@@ -1248,6 +1772,36 @@ def current_approval(store: Store, number: int) -> Order | None:
         if order.verb in ("PARAR", "ESPERAR") or about_it:
             last = order
     return last if last is not None and last.verb == "APROBAR" else None
+
+
+def enter(env: Env, store: Store, config: Config, pr: PrInfo) -> int:
+    """Mete una PR ya comprobada: de una en una y al día. 0 = dentro; 4 = hay que esperar."""
+    number = pr.number
+    with entry_turn(env, store, pr.branch.removeprefix("feat/")) as our_turn:
+        if not our_turn:
+            env.err.write("No fusiono todavía: hay otra PR entrando en este momento.\n")
+            return EXIT_FOR["pendiente"]
+        if zone := zone_conflict(env, store, config, pr):
+            raise FabricaError(f"{zone}.")
+        if not env.github.behind(pr.head_sha):
+            env.github.merge_squash(number, pr.head_sha)
+            return 0
+        new = env.github.update_branch(number, pr.head_sha)
+
+    def updated(turno: dict[str, Any] | None) -> tuple[dict[str, Any] | None, None]:
+        record = (turno or {}).get("aprobaciones", {}).get(str(number))
+        if turno is None or not record or record["head_sha"] != pr.head_sha:
+            return None, None
+        record["head_sha"] = new
+        record["contenido_de"] = pr.committed_at
+        return turno, None
+
+    edit_turno(env, store, updated)
+    env.err.write(
+        f"No fusiono todavía: había entrado otra PR antes. He puesto al día la #{number}; "
+        "entra sola cuando sus comprobaciones vuelvan a estar en verde.\n"
+    )
+    return EXIT_FOR["pendiente"]
 
 
 def cmd_fusionar(env: Env, store: Store, args: argparse.Namespace) -> int:
@@ -1275,7 +1829,8 @@ def cmd_fusionar(env: Env, store: Store, args: argparse.Namespace) -> int:
                 "pide otro.",
             )
             return turno, False
-        turno["aprobaciones"][str(number)] = {"orden": approval.id, "head_sha": pr.head_sha}
+        if not record or record["orden"] != approval.id:
+            turno["aprobaciones"][str(number)] = {"orden": approval.id, "head_sha": pr.head_sha}
         return turno, True
 
     if not edit_turno(env, store, bind):
@@ -1284,6 +1839,7 @@ def cmd_fusionar(env: Env, store: Store, args: argparse.Namespace) -> int:
             "pide otro.\n"
         )
         return 1
+    pr = as_approved(load_turno(store), pr)
     verdict = check_merge(config, pr)
     if not verdict.ok:
         if verdict.code in NON_RETRIABLE:
@@ -1291,11 +1847,13 @@ def cmd_fusionar(env: Env, store: Store, args: argparse.Namespace) -> int:
         env.err.write(f"No fusiono: {verdict.reason}\n")
         return EXIT_FOR.get(verdict.code, 1)
     try:
-        env.github.merge_squash(number, pr.head_sha)
+        code = enter(env, store, config, pr)
     except FabricaError as error:
         drop_watch(env, store, number, str(error))
         env.err.write(f"No se pudo fusionar la PR #{number}: {error}\n")
         return 1
+    if code:
+        return code
 
     def merged(turno: dict[str, Any] | None) -> tuple[dict[str, Any] | None, None]:
         if turno is None:
@@ -1306,8 +1864,10 @@ def cmd_fusionar(env: Env, store: Store, args: argparse.Namespace) -> int:
         return turno, None
 
     edit_turno(env, store, merged)
-    note = env.git.update_main(store.root)
-    env.out.write(f"PR #{number} fusionada con squash. {note}\n")
+    freed = release_for(env, store, pr)
+    with main_folder_lock(store):
+        note = env.git.update_main(store.root)
+    env.out.write(f"PR #{number} fusionada con squash. {note}{freed}\n")
     return 0
 
 
@@ -1368,7 +1928,8 @@ def cmd_actualizar(env: Env, store: Store, args: argparse.Namespace) -> int:
         )
         return 1
     argv = shlex.split(config.actualizar_comando)
-    outcome = env.update(argv, store.root, config.actualizar_minutos * 60.0)
+    with main_folder_lock(store):
+        outcome = env.update(argv, store.root, config.actualizar_minutos * 60.0)
     useful: list[str] = []
     if config.actualizar_lineas:
         pattern = re.compile(config.actualizar_lineas)
@@ -1393,6 +1954,33 @@ def cmd_actualizar(env: Env, store: Store, args: argparse.Namespace) -> int:
     return 1
 
 
+# --- sincronizar y comprobar -----------------------------------------------------------------------
+
+
+def cmd_sincronizar(env: Env, store: Store, args: argparse.Namespace) -> int:
+    """Pone la carpeta principal al día sin chocar con otro puesto que esté haciendo lo mismo."""
+    with main_folder_lock(store):
+        note = env.git.update_main(store.root, dirty_ok=True)
+    env.out.write(note + "\n")
+    return 0 if note.endswith("al día.") else 1
+
+
+def cmd_comprobar(env: Env, store: Store, args: argparse.Namespace) -> int:
+    """Lanza una comprobación en la carpeta actual. La batería, de una en una en el ordenador."""
+    command = str(getattr(need_config(env, store), args.cual))
+    env.out.write(f"$ {command}\n")
+    env.out.flush()
+    if args.cual != "bateria":
+        return 1 if env.run_check(command, env.cwd) else 0
+
+    def waiting() -> None:
+        env.out.write("Otro puesto está pasando su batería: espero a que acabe.\n")
+        env.out.flush()
+
+    with file_lock(env.machine_dir / "bateria.lock", waiting):
+        return 1 if env.run_check(command, env.cwd) else 0
+
+
 # --- siguiente paso -------------------------------------------------------------------------------
 
 
@@ -1401,7 +1989,7 @@ def watched_infos(env: Env, turno: dict[str, Any]) -> dict[int, PrInfo]:
     found: dict[int, PrInfo] = {}
     for number in sorted({w["pr"] for w in turno["vigiladas"]}):
         try:
-            found[number] = env.github.view(number)
+            found[number] = as_approved(turno, env.github.view(number))
         except FabricaError:
             continue
     return found
@@ -1448,6 +2036,8 @@ def reconcile(env: Env, store: Store, infos: Mapping[int, PrInfo]) -> bool:
         return current, None
 
     edit_turno(env, store, mutate)
+    for number in gone:
+        release_for(env, store, infos[number])
     return True
 
 
@@ -1691,6 +2281,11 @@ def cmd_esperar(env: Env, store: Store, args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="fabrica", description=__doc__)
+    parser.add_argument(
+        "--puesto",
+        default=FIRST_POST,
+        help="qué programador es, si hay varios en esta carpeta (por defecto, 1)",
+    )
     sub = parser.add_subparsers(dest="comando", required=True)
     sub.add_parser("pendientes", help="órdenes del buzón sin respuesta, validadas (JSON)")
     reply = sub.add_parser("responder", help="guarda la respuesta (por la entrada estándar)")
@@ -1718,6 +2313,21 @@ def build_parser() -> argparse.ArgumentParser:
         "1 falló o no se corre; un fallo no para el turno)",
     )
     update.add_argument("--pr", help="la PR recién fusionada: 12 o #12")
+    book = sub.add_parser(
+        "reservar",
+        help="apunta un encargo para este puesto (0); 5 si ya lo tiene otro; 1 si no se pudo mirar",
+    )
+    book.add_argument("slug")
+    book.add_argument("--zona", action="append", default=[], help="una zona de [zonas]")
+    free = sub.add_parser("soltar", help="deja libre un encargo y sus zonas")
+    free.add_argument("slug")
+    free.add_argument("--forzar", action="store_true", help="aunque lo tenga otro puesto")
+    sub.add_parser("reservas", help="quién tiene qué ahora mismo (JSON)")
+    sub.add_parser("sincronizar", help="pone la carpeta principal al día (0) o dice por qué no (1)")
+    run = sub.add_parser(
+        "comprobar", help="lanza una comprobación de la configuración en la carpeta actual"
+    )
+    run.add_argument("cual", choices=("estilo", "tipos", "rapidos", "bateria"))
     sub.add_parser("siguiente-paso", help="decide qué toca ahora (JSON)")
     wait = sub.add_parser(
         "esperar",
@@ -1738,6 +2348,11 @@ COMMANDS: dict[str, Callable[[Env, Store, argparse.Namespace], int]] = {
     "comprobar-fusion": cmd_comprobar_fusion,
     "fusionar": cmd_fusionar,
     "actualizar": cmd_actualizar,
+    "reservar": cmd_reservar,
+    "soltar": cmd_soltar,
+    "reservas": cmd_reservas,
+    "sincronizar": cmd_sincronizar,
+    "comprobar": cmd_comprobar,
     "siguiente-paso": cmd_siguiente_paso,
     "esperar": cmd_esperar,
 }
@@ -1747,15 +2362,21 @@ def main(argv: Sequence[str] | None = None, env: Env | None = None) -> int:
     env = env or Env(git=GitCli())
     args = build_parser().parse_args(argv)
     try:
+        if not POST.match(args.puesto):
+            raise FabricaError("El puesto: minúsculas, cifras y guiones; por ejemplo 2.")
         root = env.git.main_root(env.cwd)
         store = Store(
             root,
+            args.puesto,
             tracked=env.git.tracked_buzon(root),
             clock=env.now,
             settle=env.settle_seconds,
         )
         store.check()
         return COMMANDS[args.comando](env, store, args)
+    except PostBusy as error:
+        env.err.write(f"{error}\n")
+        return EXIT_BUSY
     except FabricaError as error:
         env.err.write(f"{error}\n")
         return 2
