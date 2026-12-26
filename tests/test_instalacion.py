@@ -208,7 +208,7 @@ def test_the_manifests_are_valid_json_and_point_at_the_plugin() -> None:
     assert market["plugins"][0]["name"] == plugin["name"] == "fabrica"
     assert (root / market["plugins"][0]["source"]).resolve() == PLUGIN
     assert set(hooks["hooks"]) == {"Stop", "SessionEnd"}
-    for name in ("instalar", "comprobar", "portero", "actualizar"):
+    for name in ("instalar", "comprobar", "portero", "actualizar", "invitar", "unirse"):
         assert (PLUGIN / "commands" / f"{name}.md").read_text("utf-8").startswith("---\n")
 
 
@@ -384,3 +384,105 @@ def test_the_signature_survives_only_a_clean_update_with_main(proyecto: Path) ->
     assert not same(old, old, mix, "otro")
     many = compared(*((f"f{i}", "1", "p") for i in range(300)))
     assert not same(many, many, mix, "antes")
+
+
+def labeled(who: str, at: str, label: str = "aprobado") -> dict:
+    return {"event": "labeled", "label": {"name": label}, "actor": {"login": who}, "created_at": at}
+
+
+@pytest.mark.parametrize(
+    ("events", "opens"),
+    [
+        ([labeled("Duena", "2026-01-01T10:00:00Z")], True),
+        ([labeled("otra", "2026-01-01T10:00:00Z")], False),
+        # vale la última: si la otra la vuelve a poner después, ya no es la de la dueña
+        ([labeled("duena", "2026-01-01T10:00:00Z"), labeled("otra", "2026-01-01T11:00:00Z")], False),
+        ([labeled("otra", "2026-01-01T10:00:00Z"), labeled("duena", "2026-01-01T11:00:00Z")], True),
+        ([labeled("duena", "2026-01-01T10:00:00Z", "otra-etiqueta")], False),
+        ([], False),
+    ],
+)
+def test_only_the_listed_people_can_sign(tmp_path: Path, events: list[dict], opens: bool) -> None:
+    root = instalado("node")
+    config = root / "fabrica.toml"
+    text = config.read_text("utf-8")
+    assert "personas = []" in text
+    config.write_text(text.replace("personas = []", 'personas = ["duena"]'), "utf-8")
+    pages = tmp_path / "eventos.json"
+    pages.write_text(json.dumps([events[:1], events[1:]]))
+    gate_run(root, tmp_path, ["fabrica.toml"], ["aprobado"])  # deja los JSON de la PR
+    done = subprocess.run([sys.executable, "01-TOOLS/ci/sensitive_paths.py", str(tmp_path / "pr.json"),
+                           str(tmp_path / "files.json"), "--eventos", str(pages)],
+                          cwd=root, capture_output=True, text=True, check=False)
+    assert (done.returncode == 0) is opens, done.stdout
+
+
+def test_joining_only_prepares_the_mailbox(tmp_path: Path) -> None:
+    root = instalado("node")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@a", "commit", "-qm", "x"], cwd=root, check=True)
+    other = tmp_path / "otra"
+    subprocess.run(["git", "clone", "-q", str(root), str(other)], check=True)
+    assert not (other / ".fabrica").exists()
+    subprocess.run([sys.executable, str(PLUGIN / "scripts/instalar.py"), "--destino", str(other), "--carpetas"],
+                   capture_output=True, check=True)
+    assert (other / ".fabrica/buzon").is_dir()
+    status = subprocess.run(["git", "status", "--porcelain"], cwd=other, capture_output=True, text=True, check=True)
+    assert status.stdout == ""
+
+
+# --- el portero ------------------------------------------------------------------------------------
+
+FAKE_GH = """#!/usr/bin/env bash
+echo "gh $*" >> "$REGISTRO"
+case "$*" in
+  *nameWithOwner*) echo duena/nave ;;
+  *visibility*) echo "${VISIBILIDAD:-PRIVATE}" ;;
+  *registration-token*|*remove-token*) [ -n "${ADMIN:-}" ] && echo CODIGO-1 || exit 1 ;;
+  *actions/runners\\?*) echo "${PORTEROS:-}" ;;
+esac
+"""
+
+
+def gatekeeper(tmp_path: Path, *args: str, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+    bin_dir, home, log = tmp_path / "bin", tmp_path / "home", tmp_path / "registro"
+    folder = home / "actions-runner-nave"
+    for path in (bin_dir, folder):
+        path.mkdir(parents=True, exist_ok=True)
+    log.touch()
+    for path, text in ((bin_dir / "gh", FAKE_GH), (folder / "svc.sh", "#!/bin/sh\n"),
+                       (folder / "config.sh", "#!/bin/sh\n")):
+        path.write_text(text)
+        path.chmod(0o755)
+    done = subprocess.run(["bash", str(PLUGIN / "scripts/portero.sh"), *args], capture_output=True, text=True,
+                          check=False, env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(home),
+                                            "REGISTRO": str(log), **env})
+    return done, log.read_text()
+
+
+def test_only_the_owner_of_a_private_project_gives_codes(tmp_path: Path) -> None:
+    done, _ = gatekeeper(tmp_path, "codigo", ADMIN="1")
+    assert done.returncode == 0
+    assert "CODIGO-1" in done.stdout
+    done, _ = gatekeeper(tmp_path, "codigo")
+    assert done.returncode == 1
+    assert "dueña" in done.stdout
+    done, _ = gatekeeper(tmp_path, "codigo", ADMIN="1", VISIBILIDAD="PUBLIC")
+    assert done.returncode == 1
+    assert "CODIGO-1" not in done.stdout
+
+
+def test_removing_one_gatekeeper_leaves_the_checks_to_the_other(tmp_path: Path) -> None:
+    done, log = gatekeeper(tmp_path, "quitar", ADMIN="1", PORTEROS="fabrica-otro online")
+    assert done.returncode == 0, done.stderr
+    assert "variable set" not in log
+    for left in ("", "fabrica-otro offline"):
+        done, log = gatekeeper(tmp_path, "quitar", ADMIN="1", PORTEROS=left)
+        assert done.returncode == 0, done.stderr
+        assert "variable set CI_RUNNER --body github" in log
+
+
+def test_two_computers_with_the_same_name_do_not_evict_each_other() -> None:
+    script = (PLUGIN / "scripts/portero.sh").read_text("utf-8")
+    assert "--replace" not in script
+    assert "/dev/urandom" in script

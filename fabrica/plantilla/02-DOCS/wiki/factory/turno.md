@@ -32,6 +32,10 @@ quieras. Para reabrirlo: `/turno`.
 a la vez toca la base de datos, y las piezas entran en el almacén de una en una. Gastan el doble de
 tu uso de Claude.
 
+**Dos personas a distancia.** Escribe `/fabrica:invitar` y sigue los pasos. Cada persona tiene en
+su ordenador su director, su programador y su buzón; lo que comparten es la nave en GitHub, con las
+reservas y el almacén.
+
 **Dónde mirar.** El fichero `.fabrica/estado.md`, en la carpeta del proyecto, dice en todo momento
 qué se está haciendo y qué espera a quién. El del segundo programador es
 `.fabrica/puestos/2/estado.md`.

@@ -392,3 +392,31 @@ def test_an_order_for_one_post_does_not_wake_the_other(box: Box) -> None:
     box.run("estado", "--abrir")
     order_for(box, "2", 1, "TAREA")
     assert wait(box)[0] == fabrica.WAKE_TIMEOUT
+
+
+# --- quién puede firmar ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("who", "enters"), [("Duena", True), ("otra", False), ("", False)])
+def test_the_tool_only_accepts_the_signature_of_the_listed_people(
+    box: Box, who: str, enters: bool
+) -> None:
+    text = ZONES.replace('etiqueta = "visto-bueno"', 'etiqueta = "visto-bueno"\npersonas = ["duena"]')
+    write_config(box.root, text)
+    box.run("estado", "--abrir")
+    box.gh.add(5, files=("caja/x.py",), labels=("visto-bueno",))
+    box.gh.prs[5] = fabrica.replace(
+        box.gh.prs[5], label_authors=(("2026-11-25T11:00:00Z", who),) if who else ()
+    )
+    approve(box, 5)
+    code, _, err = box.run("fusionar", "5")
+    assert code == (0 if enters else 3), err
+    if not enters:
+        assert "no está en la lista" in err
+
+
+def test_without_a_list_any_signature_is_valid_as_before(box: Box) -> None:
+    box.run("estado", "--abrir")
+    box.gh.add(5, files=("caja/x.py",), labels=("visto-bueno",))
+    approve(box, 5)
+    assert box.run("fusionar", "5")[0] == 0

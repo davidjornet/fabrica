@@ -89,4 +89,7 @@ jobs:
           gh api "repos/${REPO}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
           gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
             > "$RUNNER_TEMP/files.json"
-          python3 01-TOOLS/ci/sensitive_paths.py "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/files.json"
+          gh api --paginate --slurp "repos/${REPO}/issues/${PR_NUMBER}/events?per_page=100" \
+            > "$RUNNER_TEMP/eventos.json"
+          python3 01-TOOLS/ci/sensitive_paths.py "$RUNNER_TEMP/pr.json" "$RUNNER_TEMP/files.json" \
+            --eventos "$RUNNER_TEMP/eventos.json"

@@ -27,6 +27,7 @@ class Result:
 class Rules:
     paths: tuple[str, ...]
     label: str
+    people: tuple[str, ...] = ()  # vacío = vale la etiqueta de cualquiera
 
 
 class RulesError(Exception):
@@ -51,7 +52,23 @@ def load_rules(path: Path) -> Rules:
         raise RulesError(f"En {CONFIG_NAME}, `rutas_sensibles` debe ser una lista con rutas.")
     if not isinstance(label, str) or not label.strip():
         raise RulesError(f"En {CONFIG_NAME} falta `etiqueta` en [aprobacion].")
-    return Rules(tuple(paths), label)
+    people = section.get("personas", [])
+    if not isinstance(people, list) or not all(isinstance(item, str) for item in people):
+        raise RulesError(f"En {CONFIG_NAME}, `personas` en [aprobacion] debe ser una lista.")
+    return Rules(tuple(paths), label, tuple(name.lower() for name in people))
+
+
+def last_signer(events: Iterable[Mapping[str, Any]], label: str) -> str:
+    """Quién puso la etiqueta por última vez, en minúsculas. Vacío si no consta."""
+    signed = [
+        event
+        for event in events
+        if event.get("event") == "labeled" and (event.get("label") or {}).get("name") == label
+    ]
+    if not signed:
+        return ""
+    last = max(signed, key=lambda event: str(event.get("created_at") or ""))
+    return str((last.get("actor") or {}).get("login") or "").lower()
 
 
 def touched_paths(files: Iterable[Mapping[str, str]]) -> set[str]:
@@ -117,6 +134,7 @@ def evaluate(
     *,
     expected: int,
     rules: Rules,
+    signer: str = "",
 ) -> Result:
     if len(files) != expected:
         return Result(
@@ -127,6 +145,12 @@ def evaluate(
     sensitive = sorted(p for p in touched_paths(files) if is_sensitive(p, rules.paths))
     if not sensitive:
         return Result(True, "La PR no toca rutas sensibles.")
+    if rules.label in labels and rules.people and signer not in rules.people:
+        return Result(
+            False,
+            f"La etiqueta {rules.label} la puso {signer or 'alguien que no consta'!r}, que no está "
+            f"en `personas` de {CONFIG_NAME}. Tiene que quitarla y ponerla quien sí está.",
+        )
     if rules.label in labels:
         return Result(True, f"Toca rutas sensibles y lleva la etiqueta {rules.label}.")
     listed = "\n".join(f"  - {path!r}" for path in sensitive)
@@ -141,6 +165,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pr", type=Path, nargs="?", help="JSON de la API: la PR")
     parser.add_argument("files", type=Path, nargs="?", help="JSON de la API: ficheros, por páginas")
+    parser.add_argument(
+        "--eventos", type=Path, help="JSON de la API: eventos de la PR, por páginas"
+    )
     parser.add_argument(
         "--etiqueta", action="store_true", help="solo escribe el nombre de la etiqueta"
     )
@@ -178,7 +205,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     files = [file for page in pages for file in page]
     labels = {label["name"] for label in pr["labels"]}
 
-    result = evaluate(files, labels, expected=pr["changed_files"], rules=rules)
+    signer = ""
+    if args.eventos:
+        events = [event for page in json.loads(args.eventos.read_text("utf-8")) for event in page]
+        signer = last_signer(events, rules.label)
+
+    result = evaluate(files, labels, expected=pr["changed_files"], rules=rules, signer=signer)
     print(result.message)
     return 0 if result.passed else 1
 

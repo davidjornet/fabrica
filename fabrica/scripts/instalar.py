@@ -84,6 +84,8 @@ bateria = {q(checks["bateria"])}
 etiqueta = {q(etiqueta)}
 rutas_sensibles = {lista(sensibles)}
 check_de_etiqueta = "rutas-sensibles"
+# Usuarios de GitHub cuya firma vale. Vacía = la de cualquiera que pueda poner la etiqueta.
+personas = []
 # Los nombres de los trabajos de .github/workflows/ci.yml y rutas-sensibles.yml.
 checks_obligatorios = {json.dumps(CHECKS)}
 
@@ -259,6 +261,16 @@ def actualizar(destino: Path) -> dict:
             "versiones_nuevas_en": str(pendiente) if pendiente.is_dir() else None}
 
 
+def carpetas(destino: Path) -> dict:
+    """Las carpetas del buzón, que no viajan por GitHub: hacen falta en cada ordenador."""
+    root = raiz_git(destino)
+    if not (root / "fabrica.toml").is_file():
+        raise Fallo("Aquí no hay una fábrica instalada. Usa /fabrica:instalar.")
+    for folder in ("buzon", "respuestas", "conversaciones"):
+        (root / ".fabrica" / folder).mkdir(parents=True, exist_ok=True)
+    return {"proyecto": str(root), "buzon": str(root / ".fabrica" / "buzon")}
+
+
 def instalar(destino: Path, receta_name: str, etiqueta: str, extra: list[str], forzar: bool) -> dict:
     todas = recetas()
     if receta_name not in todas:
@@ -288,9 +300,7 @@ def instalar(destino: Path, receta_name: str, etiqueta: str, extra: list[str], f
         ignore.write_text("\n".join([*lines, *block]).lstrip("\n") + "\n", "utf-8")
         hechos.append(".gitignore")
 
-    for folder in ("buzon", "respuestas", "conversaciones"):
-        (root / ".fabrica" / folder).mkdir(parents=True, exist_ok=True)
-
+    carpetas(root)
     return {"proyecto": str(root), "receta": receta_name, "etiqueta": etiqueta,
             "escritos": hechos, "ya_estaban": saltados}
 
@@ -305,6 +315,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--forzar", action="store_true", help="vuelve a poner las piezas del sistema; respeta la configuración")
     parser.add_argument("--actualizar", action="store_true",
                         help="pone al día una fábrica ya instalada, sin tocar lo retocado")
+    parser.add_argument("--carpetas", action="store_true",
+                        help="prepara el buzón en este ordenador, en una fábrica que ya existe")
     parser.add_argument("--recetas", action="store_true", help="lista las recetas y termina")
     args = parser.parse_args(argv)
     if args.recetas:
@@ -312,10 +324,15 @@ def main(argv: list[str] | None = None) -> int:
             estado = "probada" if data.get("probada") else "sin probar todavía"
             print(f"{name}: {data['nombre']} ({estado}). {data['para']}")
         return 0
-    if not args.receta and not args.actualizar:
+    if not (args.receta or args.actualizar or args.carpetas):
         parser.error("falta --receta")
     try:
-        result = actualizar(args.destino) if args.actualizar else instalar(args.destino, args.receta, args.etiqueta, args.sensible, args.forzar)
+        if args.carpetas:
+            result = carpetas(args.destino)
+        elif args.actualizar:
+            result = actualizar(args.destino)
+        else:
+            result = instalar(args.destino, args.receta, args.etiqueta, args.sensible, args.forzar)
     except Fallo as error:
         print(f"No he podido terminar: {error}", file=sys.stderr)
         return 1

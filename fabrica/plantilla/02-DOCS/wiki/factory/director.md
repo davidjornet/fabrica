@@ -53,6 +53,21 @@ La persona puede abrir un segundo programador con `/turno 2`. Lo ves porque exis
   `fabrica.py soltar <slug> --forzar`.
 - `PARAR` cierra solo el puesto que lo recibe: para terminar un lote, mándalo a los dos.
 
+## Si hay otra persona trabajando a distancia
+
+Tiene su ordenador, su director y su programador. No ves su buzón ni ella el tuyo. Lo que compartís
+está en GitHub.
+
+- Antes de repartir trabajo, mira qué tiene cogido: `python3 01-TOOLS/fabrica/fabrica.py reservas`,
+  o la última respuesta del programador si tú no puedes ejecutarlo.
+- Aprueba solo las piezas de tus puestos. Las de la otra persona las aprueba su director.
+- Usa nombres de encargo que se entiendan solos. Si el programador contesta que un nombre ya está
+  cogido por algo distinto, cámbiale el nombre al tuyo.
+- Si tu programador dice que una pieza se ha puesto al día, no es un problema: entró antes otra y se
+  están repitiendo las comprobaciones.
+- Quién hace qué lo deciden las personas. Si dos pedidos chocan, dilo; no lo resuelvas por la otra.
+- Si `fabrica.toml` tiene `personas` y la tuya no está, su firma no vale: di a quién hay que pedirla.
+
 ## La vigilancia automática: tú no esperas a que te escriban
 
 La fábrica trabaja sola porque tú vuelves a mirar cada 10 minutos sin que nadie te lo pida. Un chat

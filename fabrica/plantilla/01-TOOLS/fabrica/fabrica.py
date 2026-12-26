@@ -66,6 +66,8 @@ class Config:
     actualizar_rutas_que_paran: tuple[str, ...] = ()
     # Lo que solo puede cambiar una entrega a la vez (sección [zonas]): nombre y rutas.
     zonas: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # Usuarios de GitHub cuya etiqueta vale. Vacío = la de cualquiera que pueda ponerla.
+    personas: tuple[str, ...] = ()
 
 
 def _section(data: Mapping[str, Any], name: str) -> Mapping[str, Any]:
@@ -207,6 +209,11 @@ def load_config(path: Path) -> Config:
         actualizar_lineas=update_lines,
         actualizar_rutas_que_paran=update_stops,
         zonas=_zones_section(data),
+        personas=(
+            tuple(name.lower() for name in _texts(approval, "aprobacion", "personas"))
+            if "personas" in approval
+            else ()
+        ),
     )
 
 
@@ -262,6 +269,7 @@ class PrInfo:
     committed_at: str | None = None
     label_events: tuple[tuple[str, str], ...] = ()
     branch: str = ""
+    label_authors: tuple[tuple[str, str], ...] = ()  # cuándo y quién, por etiqueta puesta
 
 
 class GitHub(Protocol):
@@ -453,11 +461,11 @@ def parse_pr(
             FileChange(str(item["filename"]), item.get("previous_filename") or None)
             for item in (json.loads(line) for line in files_lines.splitlines() if line.strip())
         )
-        events = tuple(
-            (str(item["label"]), str(item["at"]))
+        labeled = [
+            item
             for item in (json.loads(line) for line in events_lines.splitlines() if line.strip())
             if item.get("label") and item.get("at")
-        )
+        ]
         return PrInfo(
             number=number,
             state=str(view["state"]).upper(),
@@ -478,7 +486,8 @@ def parse_pr(
             base=str(view["baseRefName"]),
             mergeable=str(view["mergeable"]).upper(),
             committed_at=committed_at,
-            label_events=events,
+            label_events=tuple((str(item["label"]), str(item["at"])) for item in labeled),
+            label_authors=tuple((str(item["at"]), str(item.get("by") or "")) for item in labeled),
         )
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
         raise FabricaError(f"GitHub devolvió algo que no entiendo para la PR #{number}.") from error
@@ -561,7 +570,7 @@ class GhCli:
                 f"repos/{{owner}}/{{repo}}/issues/{number}/events",
                 "--paginate",
                 "--jq",
-                '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at}',
+                '.[] | select(.event == "labeled") | {label: .label.name, at: .created_at, by: .actor.login}',
             ]
         )
         return parse_pr(number, view, files, events, committed or None)
@@ -1617,6 +1626,19 @@ def label_is_fresh(config: Config, pr: PrInfo) -> bool:
     return applied is not None and committed is not None and applied > committed
 
 
+def unauthorised_signer(config: Config, pr: PrInfo) -> str | None:
+    """Quién puso la etiqueta vigente, si no está en la lista de personas que pueden firmar."""
+    if not config.personas:
+        return None
+    signed = label_moment(config, pr)
+    names = {
+        who.lower() for at, who in pr.label_authors if signed is not None and _moment(at) == signed
+    }
+    if names and names <= set(config.personas):
+        return None
+    return ", ".join(sorted(names - {""})) or "alguien que no consta"
+
+
 def check_label_gate(config: Config, pr: PrInfo, applied: datetime) -> tuple[str, str] | None:
     """El check que depende de la etiqueta, con la etiqueta ya puesta y fresca.
 
@@ -1718,6 +1740,12 @@ def check_merge(config: Config, pr: PrInfo) -> Verdict:
                 "etiqueta",
                 f"La etiqueta {config.etiqueta} de la PR #{n} es anterior al último cambio "
                 "(o no consta cuándo se puso): hay que ponerla de nuevo.",
+            )
+        if who := unauthorised_signer(config, pr):
+            return no(
+                "etiqueta",
+                f"La etiqueta {config.etiqueta} de la PR #{n} la puso {who}, que no está en la "
+                "lista de personas que pueden firmar: tiene que quitarla y ponerla quien sí está.",
             )
         applied = label_moment(config, pr)
         gate = check_label_gate(config, pr, applied) if applied else None
