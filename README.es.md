@@ -66,6 +66,7 @@ decide con la opción recomendada y te lo cuenta. Al terminar hace una prueba re
 | Poner un segundo programador | `/turno 2` | En otra ventana de Claude Code, misma carpeta |
 | Ver qué está haciendo | Abre `.fabrica/estado.md` | En la carpeta del proyecto |
 | Revisar que todo está bien | `/fabrica:comprobar` | En Claude Code |
+| Invitar a otra persona a trabajar desde su ordenador | `/fabrica:invitar` | En Claude Code |
 | Poner al día la fábrica de tu proyecto | `/fabrica:actualizar` | En Claude Code |
 | Gestionar el portero | `/fabrica:portero` | En Claude Code |
 
@@ -79,16 +80,20 @@ El sistema no depende de lo que programes. Lo único que cambia es la «receta»
 | `node` | Web con JavaScript o TypeScript | Escrita, sin probar todavía |
 | `otra` | Todo lo demás: el programador escribe las comprobaciones al instalar | Escrita, sin probar todavía |
 
-## Dos cosas que debes saber
+## Tres cosas que debes saber
 
 **1. El portero en tu ordenador solo con el proyecto privado.** El portero ejecuta en tu ordenador
 el código de cada entrega. Por eso el instalador se niega a ponerlo en un proyecto público. Si tu
-proyecto es público o lo compartes con más gente, usa las máquinas de GitHub (el instalador te lo
-ofrece).
+proyecto es público, se usan las máquinas de GitHub.
 
 **2. «24 horas» tiene dos condiciones.** La fábrica trabaja mientras el ordenador esté encendido y
 tu cuenta de Claude tenga uso disponible. Si se acaba, se para y sigue donde lo dejó cuando vuelvas
 a escribir `/turno`.
+
+**3. Dos personas, o dos programadores.** Cada uno tiene su buzón. Los pedidos se reservan antes de
+empezar, solo uno a la vez toca la base de datos, y las entregas entran de una en una y al día.
+Quien invites puede ejecutar código en los ordenadores con portero: invita solo a gente de
+confianza.
 
 ## Glosario
 

@@ -67,6 +67,7 @@ else with the recommended option and tells you. At the end it runs a real test a
 | Put a second programmer to work | `/turno 2` | Another Claude Code window, same folder |
 | See what it is doing | Open `.fabrica/estado.md` | Your project folder |
 | Check everything is fine | `/fabrica:comprobar` | Claude Code |
+| Invite someone to work from their computer | `/fabrica:invitar` | Claude Code |
 | Update the factory in your project | `/fabrica:actualizar` | Claude Code |
 | Manage the gatekeeper | `/fabrica:portero` | Claude Code |
 
@@ -80,15 +81,20 @@ The system does not depend on what you build. Only the "recipe" of checks change
 | `node` | Web apps in JavaScript or TypeScript | Written, not tested yet |
 | `otra` | Everything else: the programmer writes the checks during install | Written, not tested yet |
 
-## Two things you should know
+## Three things you should know
 
 **1. The gatekeeper runs on your computer only for private projects.** It runs the code of every
 delivery on your machine, so the installer refuses to set it up on a public project. If your
-project is public or shared, use GitHub's machines instead (the installer offers it).
+project is public, it uses GitHub's machines instead.
 
 **2. "24/7" has two conditions.** The factory works while your computer is on and your Claude
 account has usage left. If either runs out it stops, and picks up where it left off when you type
 `/turno` again.
+
+**3. Two people, or two programmers.** Each one gets their own mailbox. Briefs are reserved before
+work starts, only one at a time touches the database, and deliveries enter one by one and up to
+date. Anyone you invite can run code on the computers that have a gatekeeper, so invite only people
+you trust.
 
 ## Language
 

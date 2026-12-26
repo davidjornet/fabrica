@@ -122,6 +122,12 @@ def proyecto(inf: Informe, root: Path) -> None:
     else:
         inf.add(FALTA, "El buzón se subiría a GitHub.", "Añade una línea con .fabrica/ al fichero .gitignore.")
 
+    if (root / ".fabrica/buzon").is_dir():
+        inf.add(OK, "El buzón de este ordenador está preparado")
+    else:
+        inf.add(FALTA, "Falta el buzón en este ordenador (no viaja por GitHub).",
+                "Escribe /fabrica:unirse en Claude Code: lo prepara él solo.")
+
     if (root / ".rsc.json").is_file():
         inf.add(OK, "La base de programación está instalada")
     else:
@@ -151,10 +157,14 @@ def proyecto(inf: Informe, root: Path) -> None:
         code, out = run("gh", "api", f"repos/{name}/actions/runners", "--jq",
                         '[.runners[] | select(any(.labels[]; .name == "fabrica"))] | map(.status) | join(",")', cwd=root)
         if code == 0 and "online" in out:
-            inf.add(OK, "El portero de tu ordenador está encendido")
+            encendidos = out.split(",").count("online")
+            inf.add(OK, "Hay un portero encendido" if encendidos == 1 else f"Hay {encendidos} porteros encendidos")
         elif code == 0 and out:
-            inf.add(AVISO, "El portero de tu ordenador existe pero está apagado.",
+            inf.add(AVISO, "Hay portero, pero está apagado.",
                     "Enciende el ordenador donde lo instalaste, o escribe /fabrica:portero.")
+        elif code != 0:
+            inf.add(AVISO, "No puedo ver los porteros: solo los ve quien administra el proyecto.",
+                    "Si las entregas no se comprueban, pregunta a la persona dueña si hay alguno encendido.")
         else:
             inf.add(FALTA, "No hay portero: nadie comprobaría las entregas.",
                     "Escribe /fabrica:portero en Claude Code para instalarlo en este ordenador.")
