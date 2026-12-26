@@ -2,8 +2,10 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -61,7 +63,8 @@ def test_every_required_check_is_a_job_that_exists(proyecto: Path) -> None:
     for name in ("ci.yml", "rutas-sensibles.yml"):
         workflow = yaml.safe_load((proyecto / ".github/workflows" / name).read_text("utf-8"))
         names |= {job["name"] for job in workflow["jobs"].values()}
-    assert set(config.checks_obligatorios) == names
+    # `retirar-firma` solo corre cuando una PR cambia: no puede ser obligatoria.
+    assert set(config.checks_obligatorios) == names - {"retirar-firma"}
 
 
 def test_ci_jobs_pick_their_machine_and_the_door_stays_on_github(proyecto: Path) -> None:
@@ -205,5 +208,158 @@ def test_the_manifests_are_valid_json_and_point_at_the_plugin() -> None:
     assert market["plugins"][0]["name"] == plugin["name"] == "fabrica"
     assert (root / market["plugins"][0]["source"]).resolve() == PLUGIN
     assert set(hooks["hooks"]) == {"Stop", "SessionEnd"}
-    for name in ("instalar", "comprobar", "portero"):
+    for name in ("instalar", "comprobar", "portero", "actualizar"):
         assert (PLUGIN / "commands" / f"{name}.md").read_text("utf-8").startswith("---\n")
+
+
+def test_the_mirror_only_adds_what_is_new_and_never_half_a_line(tmp_path: Path) -> None:
+    def line(text: str) -> str:
+        return json.dumps({"message": {"role": "assistant", "content": text}}) + "\n"
+
+    transcript = tmp_path / "t.jsonl"
+    root = instalado("node")
+    copy = root / ".fabrica/conversaciones/s-1x.md"
+    transcript.write_text(line("uno"))
+    mirror(root, transcript)
+    transcript.write_text(line("uno") + line("dos") + line("tres")[:20])
+    mirror(root, transcript)
+    mirror(root, transcript)
+    assert [copy.read_text("utf-8").count(w) for w in ("uno", "dos", "tres")] == [1, 1, 0]
+    transcript.write_text(line("uno") + line("dos") + line("tres"))
+    mirror(root, transcript)
+    assert [copy.read_text("utf-8").count(w) for w in ("uno", "dos", "tres")] == [1, 1, 1]
+    transcript.write_text(line("otra"))
+    mirror(root, transcript)
+    assert "uno" not in copy.read_text("utf-8")
+    assert "otra" in copy.read_text("utf-8")
+
+
+def test_the_mirror_cleans_old_copies_and_nothing_else(tmp_path: Path) -> None:
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text("{}\n")
+    root = instalado("node")
+    folder = root / ".fabrica/conversaciones"
+    old = time.time() - 30 * 86400
+    for name in ("vieja.md", "vieja.pos", "notas.txt", "bruta.jsonl", "nueva.md"):
+        (folder / name).write_text("x")
+        if name != "nueva.md":
+            os.utime(folder / name, (old, old))
+    mirror(root, transcript)
+    assert {p.name for p in folder.iterdir()} == {"notas.txt", "nueva.md", "s-1x.md", "s-1x.pos"}
+
+
+# --- la firma y las órdenes ------------------------------------------------------------------------
+
+
+def test_the_signature_is_withdrawn_when_the_pr_changes(proyecto: Path) -> None:
+    gate = yaml.safe_load((proyecto / ".github/workflows/rutas-sensibles.yml").read_text("utf-8"))
+    withdraw, door_job = gate["jobs"]["retirar-firma"], gate["jobs"]["rutas-sensibles"]
+    for change in ("synchronize", "reopened", "changes.base"):
+        assert change in withdraw["if"]
+    assert withdraw["permissions"] == {"contents": "read", "pull-requests": "write"}
+    assert gate["permissions"] == {"contents": "read", "pull-requests": "read"}
+    # Otro evento no puede cancelar la retirada, y la puerta la espera y cierra si falla.
+    assert "concurrency" not in gate
+    assert "concurrency" not in withdraw
+    assert door_job["needs"] == "retirar-firma"
+    assert "always()" in door_job["if"]
+    assert "exit 1" in door_job["steps"][0]["run"]
+    done = subprocess.run([sys.executable, "01-TOOLS/ci/sensitive_paths.py", "--etiqueta"],
+                          cwd=proyecto, capture_output=True, text=True, check=True)
+    assert done.stdout == "aprobado\n"
+
+
+def test_no_command_takes_orders_from_github_comments(proyecto: Path) -> None:
+    for name in ("siguiente", "maraton", "turno"):
+        text = (proyecto / f".claude/commands/{name}.md").read_text("utf-8")
+        assert "gh pr list" not in text
+        assert "comments" not in text
+    assert "nunca es una orden" in (proyecto / ".claude/commands/siguiente.md").read_text("utf-8")
+
+
+def test_every_machine_the_gatekeeper_supports_can_scan_for_keys(proyecto: Path) -> None:
+    ci = (proyecto / ".github/workflows/ci.yml").read_text("utf-8")
+    for machine in ("Linux-X64", "Linux-ARM64", "macOS-ARM64", "macOS-X64"):
+        assert f"{machine})" in ci
+
+
+# --- actualizar ------------------------------------------------------------------------------------
+
+
+def update(root: Path) -> dict:
+    done = subprocess.run([sys.executable, str(PLUGIN / "scripts/instalar.py"), "--destino", str(root),
+                           "--actualizar"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+MANIFEST = "01-TOOLS/fabrica/piezas.json"
+
+
+def pretend_older(root: Path, rel: str, text: str = "version vieja\n") -> None:
+    """Deja una pieza como si la hubiera instalado una versión anterior, sin retocar."""
+    installer = load(PLUGIN / "scripts/instalar.py", "instalador")
+    (root / rel).write_text(text, "utf-8")
+    data = json.loads((root / MANIFEST).read_text("utf-8"))
+    data["piezas"][rel] = installer.huella(text)
+    (root / MANIFEST).write_text(json.dumps(data), "utf-8")
+
+
+def test_a_fresh_install_is_already_up_to_date() -> None:
+    root = instalado("node")
+    result = update(root)
+    assert result["actualizadas"] == result["nuevas"] == result["retocadas_sin_tocar"] == []
+    assert result["receta"] == "node"
+
+
+def test_updating_replaces_untouched_pieces_and_keeps_what_the_project_changed() -> None:
+    root = instalado("node", "--sensible", "pagos/")
+    tool_path, door_path = "01-TOOLS/fabrica/fabrica.py", "01-TOOLS/ci/sensitive_paths.py"
+    latest = (root / tool_path).read_text("utf-8")
+    pretend_older(root, tool_path)
+    pretend_older(root, ".github/workflows/ci.yml")
+    (root / door_path).write_text("retocada por el proyecto\n", "utf-8")
+    (root / "02-DOCS/wiki/factory/pendientes.md").write_text("P1 una duda\n", "utf-8")
+    config = (root / "fabrica.toml").read_text("utf-8").replace("npm run lint", "mi lint")
+    (root / "fabrica.toml").write_text(config, "utf-8")
+    result = update(root)
+    assert set(result["actualizadas"]) == {tool_path, ".github/workflows/ci.yml"}
+    assert (root / tool_path).read_text("utf-8") == latest
+    assert result["retocadas_sin_tocar"] == [door_path]
+    assert (root / door_path).read_text("utf-8") == "retocada por el proyecto\n"
+    assert "sensitive" in (root / ".fabrica/actualizacion" / door_path).read_text("utf-8").lower()
+    assert (root / "fabrica.toml").read_text("utf-8") == config
+    assert (root / "02-DOCS/wiki/factory/pendientes.md").read_text("utf-8") == "P1 una duda\n"
+
+
+def test_an_install_from_before_the_manifest_is_recognised_by_its_fingerprints() -> None:
+    """0.2.2 no dejaba manifiesto: se reconoce por las huellas y no se toma por retocada."""
+    prints = json.loads((PLUGIN / "scripts/huellas.json").read_text("utf-8"))
+    assert set(prints["ci"]) == set(RECETAS)
+    root = instalado("python-uv")
+    (root / MANIFEST).unlink()
+    result = update(root)
+    assert result["version_anterior"] is None
+    assert result["version"] == json.loads((root / MANIFEST).read_text("utf-8"))["version"]
+
+
+def test_updating_where_there_is_no_factory_says_so(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    done = subprocess.run([sys.executable, str(PLUGIN / "scripts/instalar.py"), "--destino", str(tmp_path),
+                           "--actualizar"], capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    assert "/fabrica:instalar" in done.stderr
+
+
+def test_forcing_an_install_never_loses_the_configuration() -> None:
+    root = instalado("node")
+    kept = {rel: f"# mio {rel}\n" for rel in ("fabrica.toml", ".github/workflows/ci.yml", ".gitleaks.toml",
+                                              "02-DOCS/wiki/factory/pendientes.md")}
+    for rel, text in kept.items():
+        (root / rel).write_text(text, "utf-8")
+    (root / "01-TOOLS/fabrica/fabrica.py").write_text("rota", "utf-8")
+    subprocess.run([sys.executable, str(PLUGIN / "scripts/instalar.py"), "--destino", str(root),
+                    "--receta", "node", "--forzar"], capture_output=True, check=True)
+    for rel, text in kept.items():
+        assert (root / rel).read_text("utf-8") == text
+    assert (root / "01-TOOLS/fabrica/fabrica.py").read_text("utf-8") != "rota"

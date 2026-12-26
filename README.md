@@ -55,8 +55,8 @@ missing.
    /fabrica:instalar
    ```
 
-The installer asks a few plain-language questions, one at a time, in your own language. Each one
-comes with a recommended answer. At the end it runs a real test and tells you whether it works.
+The installer asks one question, in plain language: what you want to build. It decides everything
+else with the recommended option and tells you. At the end it runs a real test and tells you whether it works.
 
 ## Use
 
@@ -66,6 +66,7 @@ comes with a recommended answer. At the end it runs a real test and tells you wh
 | Put the factory to work | `/turno` | Claude Code |
 | See what it is doing | Open `.fabrica/estado.md` | Your project folder |
 | Check everything is fine | `/fabrica:comprobar` | Claude Code |
+| Update the factory in your project | `/fabrica:actualizar` | Claude Code |
 | Manage the gatekeeper | `/fabrica:portero` | Claude Code |
 
 ## Works for any project

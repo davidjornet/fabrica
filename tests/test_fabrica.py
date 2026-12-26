@@ -968,10 +968,6 @@ VIEW = {
     "changedFiles": 2,
     "baseRefName": "main",
     "mergeable": "MERGEABLE",
-    "commits": [
-        {"committedDate": "2026-11-25T08:00:00Z"},
-        {"committedDate": "2026-11-25T10:00:00Z"},
-    ],
     "labels": [{"name": "visto-bueno"}],
     "statusCheckRollup": [
         {"__typename": "CheckRun", "name": "a", "status": "COMPLETED", "conclusion": "SUCCESS"},
@@ -997,7 +993,7 @@ def test_gh_output_is_turned_into_a_pr_with_normalised_checks() -> None:
         '{"filename":"b.py","previous_filename":"old/b.py"}\n'
     )
     events = '{"label":"visto-bueno","at":"2026-11-25T11:00:00Z"}\n'
-    pr = fabrica.parse_pr(7, json.dumps(VIEW), files, events)
+    pr = fabrica.parse_pr(7, json.dumps(VIEW), files, events, "2026-11-25T10:00:00Z")
     assert (pr.number, pr.state, pr.draft, pr.head_sha) == (7, "OPEN", False, "abc123")
     assert pr.labels == ("visto-bueno",)
     assert pr.expected_files == 2
@@ -1037,6 +1033,8 @@ def test_the_gh_adapter_asks_for_json_and_merges_with_squash_on_the_checked_comm
             return json.dumps(VIEW)
         if args[0] == "api" and "events" in args[1]:
             return '{"label":"visto-bueno","at":"2026-11-25T11:00:00Z"}\n'
+        if args[0] == "api" and "/commits/" in args[1]:
+            return "2026-11-25T10:00:00Z\n"
         if args[0] == "api":
             return (
                 '{"filename":"a.py","previous_filename":null}\n'
@@ -1045,8 +1043,12 @@ def test_the_gh_adapter_asks_for_json_and_merges_with_squash_on_the_checked_comm
         return ""
 
     gh = fabrica.GhCli(runner)
-    gh.view(7)
+    pr = gh.view(7)
     gh.merge_squash(7, "abc123")
+    # La fecha es la del commit exacto, no la del último de una lista que GitHub corta en 100.
+    assert pr.committed_at == "2026-11-25T10:00:00Z"
+    assert calls[1][1].endswith("/commits/abc123")
+    calls.pop(1)
     assert calls[0][:3] == ["pr", "view", "7"]
     assert "--json" in calls[0]
     assert calls[1][0] == "api"
@@ -1475,6 +1477,9 @@ def test_ca4_a_watched_pr_that_cannot_be_merged_does_not_keep_the_turn_open(
     }
     extra = options[case]
     _approve_and_watch(box, 5, "etiqueta" if sensitive else "aprobada", **extra)
+    if case in ("rojo", "etiqueta-roja"):  # avisa enseguida, y una vez avisado ya no espera
+        assert wait(box)[0] == fabrica.WAKE_PR
+        assert step(box)["accion"] == "esperar"
     code, _ = wait(box)
     assert code == fabrica.WAKE_TIMEOUT
     assert box.turno["abierto"] is False
@@ -1484,8 +1489,48 @@ def test_ca4_a_waiting_pr_that_can_never_merge_does_not_keep_the_turn_open(box: 
     """Con conflictos (o cerrada, o en rojo definitivo) no hay nada que esperar."""
     box.run("estado", "--abrir")
     _approve_and_watch(box, 5, "aprobada", mergeable="CONFLICTING")
+    assert wait(box)[0] == fabrica.WAKE_PR
+    assert step(box)["accion"] == "esperar"
     code, _ = wait(box)
     assert code == fabrica.WAKE_TIMEOUT
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"checks": ("fail",)}, "Fallan comprobaciones"),
+        ({"mergeable": "CONFLICTING"}, "tiene conflictos"),
+        ({"draft": True}, "es un borrador"),
+        ({"head": "otro"}, "ha cambiado desde el APROBAR"),
+    ],
+)
+def test_an_approved_pr_that_goes_wrong_wakes_the_turn_and_is_told_to_the_director(
+    box: Box, change: dict[str, Any], why: str
+) -> None:
+    """Antes se quedaba en «aprobada» para siempre y la fábrica paraba sin decirlo."""
+    box.run("estado", "--abrir")
+    box.gh.add(5, checks=("pending",))
+    box.order(1, "APROBAR #5")
+    assert box.run("fusionar", "5")[0] == 4
+    box.run("responder", "O-0001", stdin="x")
+    box.run("estado", "--vigilar", "5:aprobada")
+    box.gh.add(5, **change)
+    assert wait(box)[0] == fabrica.WAKE_PR
+    assert box.sleeps == []
+    assert step(box)["accion"] == "esperar"
+    assert box.turno["vigiladas"] == []
+    assert "PR #5" in box.estado_md.split("## Avisos")[1]
+    assert why in box.estado_md
+    assert box.gh.merged == []
+
+
+def test_a_pr_waiting_for_the_director_is_not_reported_as_blocked(box: Box) -> None:
+    box.run("estado", "--abrir")
+    box.gh.add(5, checks=("fail",))
+    box.run("estado", "--vigilar", "5:revision")
+    assert step(box)["accion"] == "esperar"
+    assert box.turno["avisos"] == []
+    assert box.turno["vigiladas"] == [{"pr": 5, "motivo": "revision"}]
 
 
 def test_the_time_limit_can_be_changed_for_one_call(box: Box) -> None:

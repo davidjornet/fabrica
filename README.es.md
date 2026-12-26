@@ -54,8 +54,8 @@ No hace falta saber programar. El instalador revisa tu ordenador y te dice qué 
    /fabrica:instalar
    ```
 
-El instalador te hace unas pocas preguntas en lenguaje normal, de una en una, y cada una trae una
-respuesta recomendada. Al terminar hace una prueba real y te dice si funciona.
+El instalador te hace una sola pregunta, en lenguaje normal: qué quieres construir. Lo demás lo
+decide con la opción recomendada y te lo cuenta. Al terminar hace una prueba real y te dice si funciona.
 
 ## Usar
 
@@ -65,6 +65,7 @@ respuesta recomendada. Al terminar hace una prueba real y te dice si funciona.
 | Poner la fábrica a trabajar | `/turno` | En Claude Code |
 | Ver qué está haciendo | Abre `.fabrica/estado.md` | En la carpeta del proyecto |
 | Revisar que todo está bien | `/fabrica:comprobar` | En Claude Code |
+| Poner al día la fábrica de tu proyecto | `/fabrica:actualizar` | En Claude Code |
 | Gestionar el portero | `/fabrica:portero` | En Claude Code |
 
 ## Sirve para cualquier proyecto

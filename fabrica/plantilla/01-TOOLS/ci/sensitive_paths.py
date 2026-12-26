@@ -109,8 +109,11 @@ def evaluate(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pr", type=Path, help="JSON de la API: la PR")
-    parser.add_argument("files", type=Path, help="JSON de la API: ficheros, por páginas")
+    parser.add_argument("pr", type=Path, nargs="?", help="JSON de la API: la PR")
+    parser.add_argument("files", type=Path, nargs="?", help="JSON de la API: ficheros, por páginas")
+    parser.add_argument(
+        "--etiqueta", action="store_true", help="solo escribe el nombre de la etiqueta"
+    )
     parser.add_argument("--config", type=Path, default=Path(CONFIG_NAME))
     args = parser.parse_args(argv)
 
@@ -119,6 +122,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except RulesError as error:
         print(f"{error}\nSin configuración legible, la puerta se queda cerrada.")
         return 1
+    if args.etiqueta:
+        print(rules.label)
+        return 0
+    if args.pr is None or args.files is None:
+        parser.error("faltan los JSON de la PR y de sus ficheros")
 
     pr = json.loads(args.pr.read_text("utf-8"))
     pages = json.loads(args.files.read_text("utf-8"))
