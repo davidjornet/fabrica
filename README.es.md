@@ -63,6 +63,7 @@ decide con la opción recomendada y te lo cuenta. Al terminar hace una prueba re
 |---|---|---|
 | Pedir algo nuevo | Lo que quieres, con tus palabras | En el hilo «Director» de tu proyecto (app de Claude) |
 | Poner la fábrica a trabajar | `/turno` | En Claude Code |
+| Poner un segundo programador | `/turno 2` | En otra ventana de Claude Code, misma carpeta |
 | Ver qué está haciendo | Abre `.fabrica/estado.md` | En la carpeta del proyecto |
 | Revisar que todo está bien | `/fabrica:comprobar` | En Claude Code |
 | Poner al día la fábrica de tu proyecto | `/fabrica:actualizar` | En Claude Code |

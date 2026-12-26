@@ -363,3 +363,24 @@ def test_forcing_an_install_never_loses_the_configuration() -> None:
     for rel, text in kept.items():
         assert (root / rel).read_text("utf-8") == text
     assert (root / "01-TOOLS/fabrica/fabrica.py").read_text("utf-8") != "rota"
+
+
+def compared(*files: tuple[str, str, str | None]) -> dict:
+    return {"files": [{"filename": n, "status": "modified", "sha": s, **({"patch": p} if p else {})}
+                      for n, s, p in files]}
+
+
+def test_the_signature_survives_only_a_clean_update_with_main(proyecto: Path) -> None:
+    same = door(proyecto).same_delivery
+    mix = {"parents": [{"sha": "antes"}, {"sha": "main"}]}
+    old = compared(("a.py", "1", "@@ x"), ("b.png", "2", None))
+    assert same(old, old, mix, "antes")
+    # main tocó otra parte del mismo fichero: cambia el fichero, no lo que hace la PR
+    assert same(old, compared(("a.py", "9", "@@ x"), ("b.png", "2", None)), mix, "antes")
+    assert not same(old, compared(("a.py", "9", "@@ y"), ("b.png", "2", None)), mix, "antes")
+    assert not same(old, compared(("a.py", "1", "@@ x"), ("b.png", "3", None)), mix, "antes")
+    assert not same(old, compared(("a.py", "1", "@@ x")), mix, "antes")
+    assert not same(old, old, {"parents": [{"sha": "antes"}]}, "antes")
+    assert not same(old, old, mix, "otro")
+    many = compared(*((f"f{i}", "1", "p") for i in range(300)))
+    assert not same(many, many, mix, "antes")

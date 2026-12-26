@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   # La firma vale para lo que la persona vio. Si la PR cambia después, se retira sola y hay que
-  # volver a ponerla. Sin `concurrency`: otro evento no puede cancelar esta retirada.
+  # volver a ponerla. Ponerla al día con main sin tocar lo suyo no cuenta como cambio. Sin `concurrency`: otro evento no puede cancelar esta retirada.
   retirar-firma:
     name: retirar-firma
     if: ${{ github.event.action == 'synchronize' || github.event.action == 'reopened' || github.event.changes.base }}
@@ -33,7 +33,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
         run: |
+          cd "$GITHUB_WORKSPACE"
+          if [ "$ACTION" = "synchronize" ] \
+            && gh api "repos/${REPO}/compare/${BASE}...${BEFORE}" > "$RUNNER_TEMP/antes.json" \
+            && gh api "repos/${REPO}/compare/${BASE}...${AFTER}" > "$RUNNER_TEMP/despues.json" \
+            && gh api "repos/${REPO}/commits/${AFTER}" > "$RUNNER_TEMP/commit.json" \
+            && python3 01-TOOLS/ci/sensitive_paths.py --misma-entrega "$RUNNER_TEMP/antes.json" \
+              "$RUNNER_TEMP/despues.json" "$RUNNER_TEMP/commit.json" "$BEFORE"; then
+            echo "La PR solo se ha puesto al día con ${BASE}: la firma sigue valiendo."
+            exit 0
+          fi
           label="$(python3 01-TOOLS/ci/sensitive_paths.py --etiqueta)"
           gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/labels" --jq '.[].name' > "$RUNNER_TEMP/labels.txt"
           if grep -Fxq -- "$label" "$RUNNER_TEMP/labels.txt"; then
